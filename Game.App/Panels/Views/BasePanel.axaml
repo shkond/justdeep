@@ -26,8 +26,15 @@
                    Padding="8"
                    FontSize="13"/>
 
+        <TextBlock Text="{Binding StashInfo}"
+                   FontFamily="Courier New"
+                   Background="#F5F5F5"
+                   Padding="10"
+                   FontSize="13"
+                   TextWrapping="Wrap"/>
+
         <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Content="再遠征する"
+            <Button Content="{Binding ExpeditionButtonText}"
                     Command="{Binding LaunchExpeditionCommand}"
                     IsEnabled="{Binding CanLaunchExpedition}"
                     Width="150"

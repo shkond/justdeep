@@ -115,4 +115,48 @@ public class UiStateStoreTests
         Assert.Single(store.Current.Players);
         Assert.Equal("テスト", store.Current.Players[0].Name);
     }
+
+    [Fact]
+    public void Update_DistinctArraysWithSameContents_DoesNotNotify()
+    {
+        var store = new UiStateStore();
+        var playerId = Guid.NewGuid();
+        var player = new PlayerSnapshot(playerId, "Hero", 1, 100, 100, 10, 5, 0, 50);
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InDungeon,
+            Players = new[] { player },
+            GameLog = new[] { "start" }
+        });
+
+        int notifyCount = 0;
+        store.Subscribe(_ => notifyCount++);
+        Assert.Equal(1, notifyCount);
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InDungeon,
+            Players = new[] { player with { } },
+            GameLog = new[] { "start" }
+        });
+
+        Assert.Equal(1, notifyCount);
+    }
+
+    [Fact]
+    public void Update_AppendedLogEntryInNewSnapshot_Notifies()
+    {
+        var store = new UiStateStore();
+        store.Update(UiState.Initial with { GameLog = new[] { "line1" } });
+
+        int notifyCount = 0;
+        store.Subscribe(_ => notifyCount++);
+        Assert.Equal(1, notifyCount);
+
+        store.Update(UiState.Initial with { GameLog = new[] { "line1", "line2" } });
+
+        Assert.Equal(2, notifyCount);
+        Assert.Equal(2, store.Current.GameLog.Count);
+    }
 }

@@ -37,10 +37,12 @@ public class GameEngine
     //  Public API
     // ══════════════════════════════════════════════
 
+    public const double InventoryRetreatThreshold = 0.9;
+
     /// <summary>
     /// Start a new game run. Optionally specify a seed for reproducibility.
     /// </summary>
-    public void StartNewGame(IEnumerable<string> playerNames, ulong? seed = null)
+    public void StartNewGame(IEnumerable<string> playerNames, ulong? seed = null, bool startInBase = false)
     {
         var names = playerNames
             .Where(n => !string.IsNullOrWhiteSpace(n))
@@ -59,17 +61,36 @@ public class GameEngine
 
         var party = new Party(names.Select(name => new Player(name)));
 
-        Session = new GameSession(party)
+        if (startInBase)
         {
-            CurrentStateId = GameState.InDungeon
-        };
+            Session = new GameSession(party)
+            {
+                CurrentStateId = GameState.InBase,
+                ExpeditionCount = 0
+            };
 
-        Session.AddToLog($"{party.Members[0].Name}の冒険が始まった！");
-        Session.AddToLog($"ダンジョン 第{Session.CurrentFloor}階に入った。");
+            Session.AddToLog($"{party.Members[0].Name}の冒険が始まった！");
+            Session.AddToLog("拠点で遠征の準備を整えよう。");
 
-        var startMode = new InDungeonMode();
-        CurrentMode = startMode;
-        startMode.Enter(Session, this);
+            var startMode = new InBaseMode();
+            CurrentMode = startMode;
+            startMode.Enter(Session, this);
+        }
+        else
+        {
+            Session = new GameSession(party)
+            {
+                CurrentStateId = GameState.InDungeon,
+                ExpeditionCount = 1
+            };
+
+            Session.AddToLog($"{party.Members[0].Name}の冒険が始まった！");
+            Session.AddToLog($"ダンジョン 第{Session.CurrentFloor}階に入った。");
+
+            var startMode = new InDungeonMode();
+            CurrentMode = startMode;
+            startMode.Enter(Session, this);
+        }
     }
 
     /// <summary>
@@ -78,8 +99,9 @@ public class GameEngine
     /// </summary>
     public void Tick(double dt)
     {
+        if (dt <= 0 || double.IsNaN(dt)) return;
+
         // Don't tick in terminal/menu states
-        var stateId = CurrentMode.ModeId;
         if (Session.CurrentStateId == GameState.MainMenu
             || Session.CurrentStateId == GameState.GameOver
             || Session.CurrentStateId == GameState.Victory)
@@ -449,6 +471,42 @@ public class GameEngine
     }
 
     /// <summary>
+    /// Returns the reason the party should automatically retreat, or null if continuing is safe.
+    /// </summary>
+    public string? GetAutoRetreatReason(bool includeInventoryCheck = true)
+    {
+        if (Session.Party.ShouldRetreat)
+            return "HP危険";
+
+        if (includeInventoryCheck && Session.Party.IsInventoryFull(ItemRegistry, InventoryRetreatThreshold))
+            return "インベントリ満杯";
+
+        return null;
+    }
+
+    /// <summary>
+    /// Manually trigger a retreat to base from dungeon exploration or combat.
+    /// </summary>
+    public bool RequestRetreat()
+    {
+        if (Session.CurrentStateId is not (GameState.InDungeon or GameState.InCombat))
+            return false;
+
+        if (Session.CurrentStateId == GameState.InCombat)
+        {
+            Session.CurrentEnemy = null;
+            Session.AddToLog("手動撤退を指示！ 戦闘を離脱して帰還を開始する！");
+        }
+        else
+        {
+            Session.AddToLog("手動撤退を指示！ 探索を切り上げて帰還を開始する！");
+        }
+
+        TransitionTo(ReturningMode.CreateForSession(Session));
+        return true;
+    }
+
+    /// <summary>
     /// Enhance an equipped item on a party or reserve member. Valid only in InBase state.
     /// </summary>
     public bool EnhanceEquippedItem(Guid playerId, EquipmentSlot slot)
@@ -686,13 +744,70 @@ public class GameEngine
     }
 
     /// <summary>
+    /// Move all carried party items and shared loot into the base stash.
+    /// Returns the total quantity of items moved.
+    /// </summary>
+    public int SettleExpeditionLoot()
+    {
+        var stash = Session.GetSharedInventory(InventoryKind.Stash);
+        var movedByItem = new Dictionary<string, int>();
+        int totalMoved = 0;
+
+        void MoveAllFrom(InventoryContainer source)
+        {
+            var grouped = source.Entries
+                .GroupBy(e => e.DefinitionId)
+                .Select(g => (DefinitionId: g.Key, Quantity: g.Sum(e => e.Quantity)))
+                .ToList();
+
+            foreach (var (defId, qty) in grouped)
+            {
+                if (qty <= 0) continue;
+
+                var result = InventoryService.MoveItem(source, stash, defId, qty, ItemRegistry);
+                if (result.Success)
+                {
+                    movedByItem[defId] = movedByItem.GetValueOrDefault(defId) + qty;
+                    totalMoved += qty;
+                }
+            }
+        }
+
+        foreach (var member in Session.Party.Members)
+        {
+            MoveAllFrom(member.PersonalInventory);
+        }
+
+        if (Session.SharedInventories.TryGetValue(InventoryKind.Loot, out var lootContainer))
+        {
+            MoveAllFrom(lootContainer);
+        }
+
+        if (totalMoved > 0)
+        {
+            var details = string.Join("、", movedByItem.Select(kv =>
+                $"{ItemRegistry.Get(kv.Key)?.Name ?? kv.Key} x{kv.Value}"));
+            Session.LastSettlementSummary = details;
+            Session.AddToLog($"戦利品を倉庫へ精算した: {details}");
+        }
+        else
+        {
+            Session.LastSettlementSummary = "";
+        }
+
+        return totalMoved;
+    }
+
+    /// <summary>
     /// Launch a new expedition from base. Only valid in InBase state.
     /// </summary>
     public void LaunchExpedition()
     {
         if (Session.CurrentStateId != GameState.InBase) return;
         Session.RoomsExplored = 0;
-        Session.AddToLog($"第{Session.CurrentFloor}階への遠征を開始！");
+        Session.CurrentEnemy = null;
+        Session.ExpeditionCount++;
+        Session.AddToLog($"第{Session.CurrentFloor}階への遠征（第{Session.ExpeditionCount}回）を開始！");
         TransitionTo(new InDungeonMode());
     }
 

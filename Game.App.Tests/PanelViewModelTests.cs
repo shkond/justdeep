@@ -15,6 +15,7 @@ public class StubGameCommands : IGameCommands
     public int StartGameCallCount { get; private set; }
     public int UsePotionCallCount { get; private set; }
     public int LaunchExpeditionCallCount { get; private set; }
+    public int RetreatCallCount { get; private set; }
     public List<Guid> UsePotionTargets { get; } = [];
     public List<(Guid PlayerId, string DefId)> EquipCalls { get; } = [];
     public List<(Guid PlayerId, EquipmentSlot Slot)> UnequipCalls { get; } = [];
@@ -37,6 +38,7 @@ public class StubGameCommands : IGameCommands
     }
 
     public void LaunchExpedition() => LaunchExpeditionCallCount++;
+    public void Retreat() => RetreatCallCount++;
     public void EquipItem(Guid playerId, string definitionId) => EquipCalls.Add((playerId, definitionId));
     public void UnequipItem(Guid playerId, EquipmentSlot slot) => UnequipCalls.Add((playerId, slot));
     public void BuyShopItem(string definitionId, int quantity = 1) => BuyCalls.Add((definitionId, quantity));
@@ -329,7 +331,7 @@ public class PanelViewModelTests
     }
 
     // ══════════════════════════════════════════════
-    //  ShopPanelViewModel
+    //  ShopPanelViewModel & ExpeditionPanelViewModel
     // ══════════════════════════════════════════════
 
     [Theory]
@@ -340,6 +342,23 @@ public class PanelViewModelTests
     {
         var store = new UiStateStore();
         var vm = new ShopPanelViewModel(store, new StubGameCommands());
+
+        store.Update(MakeState(mode));
+
+        Assert.Equal(expected, vm.IsVisible);
+    }
+
+    [Theory]
+    [InlineData(GameState.MainMenu, false)]
+    [InlineData(GameState.InBase, false)]
+    [InlineData(GameState.InDungeon, true)]
+    [InlineData(GameState.InCombat, false)]
+    [InlineData(GameState.Returning, true)]
+    [InlineData(GameState.GameOver, false)]
+    public void Expedition_VisibilityByMode(GameState mode, bool expected)
+    {
+        var store = new UiStateStore();
+        var vm = new ExpeditionPanelViewModel(store, new StubGameCommands());
 
         store.Update(MakeState(mode));
 
@@ -375,6 +394,67 @@ public class PanelViewModelTests
 
         vm.LeaveShopCommand.Execute(null);
         Assert.Equal(1, commands.LeaveShopCallCount);
+    }
+
+    [Fact]
+    public void Expedition_InDungeon_ShowsProgressAndAllowsRetreat()
+    {
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var vm = new ExpeditionPanelViewModel(store, commands);
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InDungeon,
+            CurrentFloor = 2,
+            RoomsExplored = 3,
+            PartyCarriedWeight = 12.5,
+            PartyCarryCapacity = 50.0,
+            CarriedItemsSummary = "鉄鉱石 x2",
+            Players = [MakePlayer()]
+        });
+
+        Assert.Contains("遠征中", vm.HeaderText);
+        Assert.Contains("第2階", vm.ExpeditionStatusText);
+        Assert.Contains("3/5", vm.ExpeditionStatusText);
+        Assert.Contains("12.5/50.0", vm.ExpeditionStatusText);
+        Assert.Contains("鉄鉱石 x2", vm.CarriedLootText);
+        Assert.True(vm.CanRetreat);
+
+        vm.RetreatCommand.Execute(null);
+        Assert.Equal(1, commands.RetreatCallCount);
+    }
+
+    [Fact]
+    public void Expedition_Returning_ShowsRemainingTimeAndDisablesRetreat()
+    {
+        var store = new UiStateStore();
+        var vm = new ExpeditionPanelViewModel(store, new StubGameCommands());
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.Returning,
+            CurrentFloor = 2,
+            ReturnRemainingTime = 3.5,
+            CarriedItemsSummary = "鉄鉱石 x2",
+            Players = [MakePlayer()]
+        });
+
+        Assert.Contains("帰還中", vm.HeaderText);
+        Assert.Contains("3.5 秒", vm.ExpeditionStatusText);
+        Assert.False(vm.CanRetreat);
+    }
+
+    [Fact]
+    public void Combat_RetreatCommand_InvokesRetreat()
+    {
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var vm = new CombatPanelViewModel(store, commands);
+
+        vm.RetreatCommand.Execute(null);
+
+        Assert.Equal(1, commands.RetreatCallCount);
     }
 
     // ══════════════════════════════════════════════
@@ -455,5 +535,158 @@ public class PanelViewModelTests
 
         vm.ToggleAutoRelaunchCommand.Execute(null);
         Assert.Equal([false], commands.AutoRelaunchCalls);
+    }
+
+    [Fact]
+    public void Base_ShowsStashAndSettlementSummary_AndButtonText()
+    {
+        var store = new UiStateStore();
+        var vm = new BasePanelViewModel(store, new StubGameCommands());
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            ExpeditionCount = 0,
+            StashSummary = "",
+            LastSettlementSummary = "",
+            Players = [MakePlayer()]
+        });
+
+        Assert.Equal("遠征へ出発", vm.ExpeditionButtonText);
+        Assert.Contains("倉庫: 空", vm.StashInfo);
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            ExpeditionCount = 1,
+            StashSummary = "鉄鉱石 x4",
+            LastSettlementSummary = "鉄鉱石 x2",
+            Players = [MakePlayer()]
+        });
+
+        Assert.Equal("再遠征する", vm.ExpeditionButtonText);
+        Assert.Contains("前回の精算: 鉄鉱石 x2", vm.StashInfo);
+        Assert.Contains("倉庫: 鉄鉱石 x4", vm.StashInfo);
+    }
+
+    [Fact]
+    public void PlayerInfo_ShowsReturningLocationAndRemainingTime()
+    {
+        var store = new UiStateStore();
+        var vm = new PlayerInfoPanelViewModel(store, new StubGameCommands());
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.Returning,
+            CurrentFloor = 3,
+            ReturnRemainingTime = 2.5,
+            Players = [MakePlayer()]
+        });
+
+        Assert.Contains("帰還中", vm.GameStatus);
+        Assert.Contains("第3階", vm.GameStatus);
+        Assert.Contains("2.5秒", vm.GameStatus);
+    }
+
+    // ══════════════════════════════════════════════
+    //  End-to-end Reactive UI Cycle
+    // ══════════════════════════════════════════════
+
+    [Fact]
+    public void ReactiveUiCycle_EngineToStoreToPanels_TracksFullCycle()
+    {
+        var engine = new GameEngine();
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+
+        var mainMenu = new MainMenuPanelViewModel(store, commands);
+        var playerInfo = new PlayerInfoPanelViewModel(store, commands);
+        var basePanel = new BasePanelViewModel(store, commands);
+        var expedition = new ExpeditionPanelViewModel(store, commands);
+        var combat = new CombatPanelViewModel(store, commands);
+        var gameLog = new GameLogPanelViewModel(store, commands);
+
+        void Sync() => store.Update(UiStateProjection.FromEngine(engine));
+
+        void AssertSingleWorkspacePanelVisible(string expectedPanelId)
+        {
+            var workspace = new IPanelViewModel[] { mainMenu, basePanel, expedition, combat };
+            var visible = workspace.Where(p => p.IsVisible).Select(p => p.PanelId).ToList();
+            Assert.Single(visible);
+            Assert.Equal(expectedPanelId, visible[0]);
+        }
+
+        // Initial MainMenu
+        AssertSingleWorkspacePanelVisible("MainMenu");
+        Assert.False(playerInfo.IsVisible);
+
+        // Start in Base
+        engine.StartNewGame(["Hero"], seed: 42, startInBase: true);
+        Sync();
+        AssertSingleWorkspacePanelVisible("Base");
+        Assert.True(playerInfo.IsVisible);
+        Assert.Equal("遠征へ出発", basePanel.ExpeditionButtonText);
+        Assert.Contains("拠点", playerInfo.GameStatus);
+        Assert.NotEmpty(gameLog.ActionLog);
+
+        // Depart to Dungeon
+        engine.LaunchExpedition();
+        Sync();
+        AssertSingleWorkspacePanelVisible("Expedition");
+        Assert.True(expedition.CanRetreat);
+
+        // Tick until Combat is observed (or force combat if seed skips)
+        bool sawCombat = false;
+        for (int i = 0; i < 100; i++)
+        {
+            engine.Tick(0.5);
+            Sync();
+            if (engine.Session.CurrentStateId == GameState.InCombat)
+            {
+                sawCombat = true;
+                AssertSingleWorkspacePanelVisible("Combat");
+                Assert.NotEmpty(combat.EnemyInfo);
+                break;
+            }
+        }
+        Assert.True(sawCombat, "Expected to enter combat during exploration.");
+
+        // Add loot and trigger manual retreat from combat
+        Game.Core.Items.InventoryService.AddItem(
+            engine.Session.Party.Members[0].PersonalInventory,
+            "iron_ore",
+            2,
+            engine.ItemRegistry);
+        int expectedOreCount = engine.Session.Party.Members[0].PersonalInventory.Entries
+            .Where(e => e.DefinitionId == "iron_ore")
+            .Sum(e => e.Quantity);
+        Assert.True(expectedOreCount >= 2);
+        Assert.True(engine.RequestRetreat());
+        Sync();
+        AssertSingleWorkspacePanelVisible("Expedition");
+        Assert.False(expedition.CanRetreat);
+        Assert.Contains("帰還中", expedition.HeaderText);
+        Assert.Contains("帰還中", playerInfo.GameStatus);
+
+        // Tick until arrived back at Base
+        for (int i = 0; i < 50; i++)
+        {
+            engine.Tick(0.5);
+            Sync();
+            if (engine.Session.CurrentStateId == GameState.InBase)
+            {
+                break;
+            }
+        }
+        AssertSingleWorkspacePanelVisible("Base");
+        Assert.Equal("再遠征する", basePanel.ExpeditionButtonText);
+        Assert.Contains($"鉄鉱石 x{expectedOreCount}", basePanel.StashInfo);
+
+        // Re-launch 2nd expedition
+        engine.LaunchExpedition();
+        Sync();
+        AssertSingleWorkspacePanelVisible("Expedition");
+        Assert.Equal(2, engine.Session.ExpeditionCount);
+        Assert.True(expedition.CanRetreat);
     }
 }

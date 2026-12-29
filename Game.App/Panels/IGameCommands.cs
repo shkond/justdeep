@@ -14,6 +14,7 @@ public interface IGameCommands
     void StartGame();
     void UsePotion(Guid playerId);
     void LaunchExpedition();
+    void Retreat();
 
     void EquipItem(Guid playerId, string definitionId);
     void UnequipItem(Guid playerId, EquipmentSlot slot);

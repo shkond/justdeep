@@ -6,13 +6,11 @@
 
     <StackPanel IsVisible="{Binding IsVisible}">
         <TextBlock Text="ゲームログ" FontSize="16" FontWeight="Bold" Margin="0,0,0,10"/>
-        <ScrollViewer Height="450" VerticalScrollBarVisibility="Auto">
-            <TextBlock Text="{Binding ActionLog}" 
-                       FontFamily="Courier New"
-                       TextWrapping="Wrap"
-                       Background="#F5F5F5"
-                       Padding="10"/>
-        </ScrollViewer>
+        <TextBlock Text="{Binding ActionLog}" 
+                   FontFamily="Courier New"
+                   TextWrapping="Wrap"
+                   Background="#F5F5F5"
+                   Padding="10"/>
     </StackPanel>
 
 </UserControl>
