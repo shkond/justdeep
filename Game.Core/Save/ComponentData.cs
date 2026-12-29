@@ -1,10 +1,8 @@
-using System.Text.Json.Serialization;
-
 namespace Game.Core.Save;
 
 /// <summary>
-/// Polymorphic base class for parallel component state data.
-/// Phase 1: no derived types yet. Add [JsonDerivedType] as components are implemented.
+/// Base class for parallel component state data.
+/// No derived types exist yet — add [JsonPolymorphic(TypeDiscriminatorPropertyName = "$component")]
+/// together with [JsonDerivedType] attributes when the first concrete component DTO is implemented.
 /// </summary>
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "$component")]
 public abstract class ComponentData { }

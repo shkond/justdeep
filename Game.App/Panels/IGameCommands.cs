@@ -12,4 +12,9 @@ public interface IGameCommands
     void StartGame();
     void UsePotion(Guid playerId);
     void LaunchExpedition();
+    void SaveGame();
+    void LoadGame();
+    void SetRetreatHpThreshold(double threshold);
+    void SetAutoReturnEnabled(bool enabled);
+    void SetAutoReexpeditionEnabled(bool enabled);
 }

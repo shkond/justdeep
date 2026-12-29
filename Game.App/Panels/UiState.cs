@@ -38,7 +38,13 @@ public record UiState(
     int? EnemyAttack,
     int? EnemyDefense,
     // Log
-    IReadOnlyList<string> GameLog
+    IReadOnlyList<string> GameLog,
+    // Automation
+    double RetreatHpThreshold = 0.3,
+    bool AutoReturnEnabled = true,
+    bool AutoReexpeditionEnabled = true,
+    // Save state
+    bool HasSaveData = false
 )
 {
     /// <summary>Sensible default state for MainMenu before game start.</summary>

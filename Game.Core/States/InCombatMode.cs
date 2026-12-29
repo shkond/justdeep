@@ -17,6 +17,11 @@ public class InCombatMode : IGameMode
     /// <summary>Local reference to the current enemy for ToSaveData().</summary>
     private Enemy? _enemy;
 
+    public InCombatMode(Enemy? enemy = null)
+    {
+        _enemy = enemy;
+    }
+
     public void Enter(GameSession session, GameEngine engine)
     {
         ActionTimer = 0;
@@ -77,7 +82,7 @@ public class InCombatMode : IGameMode
             session.CurrentEnemy = null;
             _enemy = null;
         }
-        else if (session.Party.ShouldRetreat)
+        else if (engine.ShouldRetreat())
         {
             session.AddToLog("HP危険！ 戦闘を離脱して撤退を開始する！");
             session.CurrentEnemy = null;
@@ -120,7 +125,7 @@ public class InCombatMode : IGameMode
         _enemy = null;
 
         // Retreat if HP is critical after victory
-        if (session.Party.ShouldRetreat)
+        if (engine.ShouldRetreat())
         {
             session.AddToLog("HP危険！ 撤退を開始する！");
             engine.TransitionTo(new ReturningMode(session.CurrentFloor));

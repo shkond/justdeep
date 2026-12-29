@@ -1,0 +1,21 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:panels="using:Game.App.Panels"
+             x:Class="Game.App.Panels.Views.AutomationPanel"
+             x:DataType="panels:AutomationPanelViewModel">
+
+    <StackPanel Spacing="6" IsVisible="{Binding IsVisible}">
+        <TextBlock Text="自動化設定" FontSize="16" FontWeight="Bold"/>
+        <CheckBox Content="自動帰還 (HP低下時)"
+                  IsChecked="{Binding AutoReturnEnabled}"/>
+        <TextBlock Text="{Binding RetreatHpThresholdText}" FontSize="12"/>
+        <Slider Minimum="0"
+                Maximum="100"
+                TickFrequency="5"
+                IsSnapToTickEnabled="True"
+                Value="{Binding RetreatHpThresholdPercent}"/>
+        <CheckBox Content="自動再遠征 (全回復後)"
+                  IsChecked="{Binding AutoReexpeditionEnabled}"/>
+    </StackPanel>
+
+</UserControl>

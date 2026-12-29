@@ -12,7 +12,12 @@ public class StubGameCommands : IGameCommands
     public int StartGameCallCount { get; private set; }
     public int UsePotionCallCount { get; private set; }
     public int LaunchExpeditionCallCount { get; private set; }
+    public int SaveGameCallCount { get; private set; }
+    public int LoadGameCallCount { get; private set; }
     public List<Guid> UsePotionTargets { get; } = [];
+    public List<double> RetreatThresholdCalls { get; } = [];
+    public List<bool> AutoReturnCalls { get; } = [];
+    public List<bool> AutoReexpeditionCalls { get; } = [];
 
     public void StartGame() => StartGameCallCount++;
     public void UsePotion(Guid playerId)
@@ -22,6 +27,11 @@ public class StubGameCommands : IGameCommands
     }
 
     public void LaunchExpedition() => LaunchExpeditionCallCount++;
+    public void SaveGame() => SaveGameCallCount++;
+    public void LoadGame() => LoadGameCallCount++;
+    public void SetRetreatHpThreshold(double threshold) => RetreatThresholdCalls.Add(threshold);
+    public void SetAutoReturnEnabled(bool enabled) => AutoReturnCalls.Add(enabled);
+    public void SetAutoReexpeditionEnabled(bool enabled) => AutoReexpeditionCalls.Add(enabled);
 }
 
 public class PanelViewModelTests
@@ -299,5 +309,106 @@ public class PanelViewModelTests
 
         // Initial state has empty log
         Assert.Equal("", vm.ActionLog);
+    }
+
+    // ══════════════════════════════════════════════
+    //  MainMenuPanelViewModel / BasePanelViewModel Save & Load
+    // ══════════════════════════════════════════════
+
+    [Fact]
+    public void MainMenu_CanLoadGame_ReflectsHasSaveData_AndInvokesCommand()
+    {
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var vm = new MainMenuPanelViewModel(store, commands);
+
+        Assert.False(vm.CanLoadGame);
+
+        store.Update(MakeState(GameState.MainMenu) with { HasSaveData = true });
+        Assert.True(vm.CanLoadGame);
+
+        vm.LoadGameCommand.Execute(null);
+        Assert.Equal(1, commands.LoadGameCallCount);
+    }
+
+    [Fact]
+    public void Base_SaveAndLoadCommands_ReflectStateAndInvokeCommands()
+    {
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var vm = new BasePanelViewModel(store, commands);
+
+        Assert.False(vm.CanLoadGame);
+
+        store.Update(MakeState(GameState.InBase) with { HasSaveData = true });
+        Assert.True(vm.CanLoadGame);
+
+        vm.SaveGameCommand.Execute(null);
+        vm.LoadGameCommand.Execute(null);
+
+        Assert.Equal(1, commands.SaveGameCallCount);
+        Assert.Equal(1, commands.LoadGameCallCount);
+    }
+
+    // ══════════════════════════════════════════════
+    //  AutomationPanelViewModel
+    // ══════════════════════════════════════════════
+
+    [Theory]
+    [InlineData(GameState.MainMenu, false)]
+    [InlineData(GameState.GameOver, false)]
+    [InlineData(GameState.InDungeon, true)]
+    [InlineData(GameState.InCombat, true)]
+    [InlineData(GameState.InBase, true)]
+    [InlineData(GameState.Returning, true)]
+    public void Automation_VisibilityByMode(GameState mode, bool expected)
+    {
+        var store = new UiStateStore();
+        var vm = new AutomationPanelViewModel(store, new StubGameCommands());
+
+        store.Update(MakeState(mode));
+
+        Assert.Equal(expected, vm.IsVisible);
+    }
+
+    [Fact]
+    public void Automation_StoreSync_DoesNotEchoCommands()
+    {
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var vm = new AutomationPanelViewModel(store, commands);
+
+        store.Update(MakeState(GameState.InDungeon) with
+        {
+            RetreatHpThreshold = 0.55,
+            AutoReturnEnabled = false,
+            AutoReexpeditionEnabled = false
+        });
+
+        Assert.Equal(55, vm.RetreatHpThresholdPercent);
+        Assert.Equal("撤退HPしきい値: 55%", vm.RetreatHpThresholdText);
+        Assert.False(vm.AutoReturnEnabled);
+        Assert.False(vm.AutoReexpeditionEnabled);
+
+        Assert.Empty(commands.RetreatThresholdCalls);
+        Assert.Empty(commands.AutoReturnCalls);
+        Assert.Empty(commands.AutoReexpeditionCalls);
+    }
+
+    [Fact]
+    public void Automation_UserChanges_InvokeCommands()
+    {
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var vm = new AutomationPanelViewModel(store, commands);
+
+        vm.AutoReturnEnabled = false;
+        vm.RetreatHpThresholdPercent = 45;
+        vm.AutoReexpeditionEnabled = false;
+
+        Assert.Equal([false], commands.AutoReturnCalls);
+        Assert.Equal([0.45], commands.RetreatThresholdCalls);
+        Assert.Equal([false], commands.AutoReexpeditionCalls);
+        Assert.Equal("撤退HPしきい値: 45%", vm.RetreatHpThresholdText);
     }
 }

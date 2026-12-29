@@ -31,7 +31,9 @@ public class JsonFileSaveStorage : ISaveStorage
         }
 
         string json = JsonSerializer.Serialize(data, _options);
-        File.WriteAllText(_filePath, json);
+        string tempPath = $"{_filePath}.tmp";
+        File.WriteAllText(tempPath, json);
+        File.Move(tempPath, _filePath, overwrite: true);
     }
 
     public GameSaveData? Load()
@@ -42,4 +44,6 @@ public class JsonFileSaveStorage : ISaveStorage
         string json = File.ReadAllText(_filePath);
         return JsonSerializer.Deserialize<GameSaveData>(json, _options);
     }
+
+    public bool Exists() => File.Exists(_filePath);
 }

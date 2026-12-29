@@ -22,6 +22,9 @@ public partial class BasePanelViewModel : PanelViewModelBase
     [ObservableProperty]
     private bool _canLaunchExpedition;
 
+    [ObservableProperty]
+    private bool _canLoadGame;
+
     public BasePanelViewModel(IUiStateStore store, IGameCommands commands)
         : base(store, commands)
     {
@@ -30,6 +33,7 @@ public partial class BasePanelViewModel : PanelViewModelBase
     protected override void OnStateChanged(UiState state)
     {
         IsVisible = state.Mode == GameState.InBase;
+        CanLoadGame = state.HasSaveData;
 
         if (IsVisible)
         {
@@ -52,5 +56,17 @@ public partial class BasePanelViewModel : PanelViewModelBase
     private void LaunchExpedition()
     {
         Commands.LaunchExpedition();
+    }
+
+    [RelayCommand]
+    private void SaveGame()
+    {
+        Commands.SaveGame();
+    }
+
+    [RelayCommand]
+    private void LoadGame()
+    {
+        Commands.LoadGame();
     }
 }
