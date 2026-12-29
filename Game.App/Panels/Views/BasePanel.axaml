@@ -22,8 +22,15 @@
                    Padding="10"
                    FontSize="13"/>
 
+        <TextBlock Text="{Binding StashInfo}"
+                   FontFamily="Courier New"
+                   Background="#F5F5F5"
+                   Padding="10"
+                   FontSize="13"
+                   TextWrapping="Wrap"/>
+
         <!-- Re-expedition Button -->
-        <Button Content="再遠征する" 
+        <Button Content="{Binding ExpeditionButtonText}" 
                 Command="{Binding LaunchExpeditionCommand}"
                 IsEnabled="{Binding CanLaunchExpedition}"
                 Width="200" HorizontalAlignment="Left"

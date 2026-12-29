@@ -1,3 +1,4 @@
+using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Game.Core;
 
@@ -28,25 +29,32 @@ public partial class PlayerInfoPanelViewModel : PanelViewModelBase
 
         if (!IsVisible) return;
 
-        var player = state.Players.Count > 0 ? state.Players[0] : null;
-
-        if (player is null)
+        if (state.Players.Count == 0)
         {
             PlayerStats = "【プレイヤー未設定】";
         }
         else
         {
-            PlayerStats = $"【{player.Name}】\n" +
-                         $"レベル: {player.Level}\n" +
-                         $"HP: {player.CurrentHp}/{player.MaxHp}\n" +
-                         $"攻撃力: {player.Attack}\n" +
-                         $"防御力: {player.Defense}\n" +
-                         $"経験値: {player.Experience}/{player.Level * 100}\n" +
-                         $"ゴールド: {player.Gold}";
+            PlayerStats = string.Join("\n\n", state.Players.Select(player =>
+                $"【{player.Name}】\n" +
+                $"レベル: {player.Level}\n" +
+                $"HP: {player.CurrentHp}/{player.MaxHp}\n" +
+                $"攻撃力: {player.Attack}\n" +
+                $"防御力: {player.Defense}\n" +
+                $"経験値: {player.Experience}/{player.Level * 100}\n" +
+                $"ゴールド: {player.Gold}"));
         }
 
-        GameStatus = state.Mode == GameState.InBase
-            ? "現在地: 拠点"
-            : $"現在地: ダンジョン {state.CurrentFloor}階\n探索した部屋: {state.RoomsExplored}/5";
+        GameStatus = state.Mode switch
+        {
+            GameState.InBase =>
+                $"現在地: 拠点\n遠征回数: {state.ExpeditionCount}",
+            GameState.Returning =>
+                $"現在地: 帰還中 (第{state.CurrentFloor}階)\n残り時間: {state.ReturnRemainingTime:F1}秒",
+            GameState.InCombat =>
+                $"現在地: ダンジョン {state.CurrentFloor}階 (戦闘中)\n探索した部屋: {state.RoomsExplored}/5\n所持重量: {state.PartyCarriedWeight:F1}/{state.PartyCarryCapacity:F1}",
+            _ =>
+                $"現在地: ダンジョン {state.CurrentFloor}階\n探索した部屋: {state.RoomsExplored}/5\n所持重量: {state.PartyCarriedWeight:F1}/{state.PartyCarryCapacity:F1}",
+        };
     }
 }

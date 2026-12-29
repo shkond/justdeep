@@ -10,6 +10,10 @@
                    FontFamily="Courier New"
                    Background="#FFE0E0"
                    Padding="10"/>
+        <Button Content="撤退する"
+                Command="{Binding RetreatCommand}"
+                Width="200" HorizontalAlignment="Left"
+                FontSize="14" FontWeight="Bold"/>
     </StackPanel>
 
 </UserControl>

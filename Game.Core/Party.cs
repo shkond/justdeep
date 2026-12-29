@@ -1,3 +1,5 @@
+using Game.Core.Items;
+
 namespace Game.Core;
 
 public class Party
@@ -64,5 +66,62 @@ public class Party
     {
         if (amount <= 0) return;
         _members[0].GainExperience(amount);
+    }
+
+    public double GetTotalCarriedWeight(ItemRegistry registry)
+    {
+        return _members.Sum(m => InventoryService.ComputeWeight(m.PersonalInventory, registry));
+    }
+
+    public double GetTotalCarryCapacity()
+    {
+        return _members
+            .Where(m => m.PersonalInventory.Rules.MaxWeight > 0)
+            .Sum(m => m.PersonalInventory.Rules.MaxWeight);
+    }
+
+    public int GetTotalCarriedItemCount()
+    {
+        return _members.Sum(m => m.PersonalInventory.Entries.Sum(e => e.Quantity));
+    }
+
+    public bool IsInventoryFull(ItemRegistry registry, double fullRatioThreshold = 0.9)
+    {
+        double capacity = GetTotalCarryCapacity();
+        if (capacity <= 0) return false;
+        return GetTotalCarriedWeight(registry) >= capacity * fullRatioThreshold;
+    }
+
+    public int AddLoot(string definitionId, int quantity, ItemRegistry registry)
+    {
+        if (quantity <= 0) return 0;
+
+        int remaining = quantity;
+        int added = 0;
+
+        foreach (var member in _members)
+        {
+            if (remaining <= 0) break;
+
+            if (InventoryService.AddItem(member.PersonalInventory, definitionId, remaining, registry).Success)
+            {
+                added += remaining;
+                remaining = 0;
+                break;
+            }
+
+            while (remaining > 0 && InventoryService.CanAdd(member.PersonalInventory, definitionId, 1, registry))
+            {
+                if (!InventoryService.AddItem(member.PersonalInventory, definitionId, 1, registry).Success)
+                {
+                    break;
+                }
+
+                added++;
+                remaining--;
+            }
+        }
+
+        return added;
     }
 }

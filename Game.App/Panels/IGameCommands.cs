@@ -12,4 +12,5 @@ public interface IGameCommands
     void StartGame();
     void UsePotion(Guid playerId);
     void LaunchExpedition();
+    void Retreat();
 }

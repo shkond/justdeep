@@ -14,6 +14,8 @@ public class GameSession
 
     public int CurrentFloor { get; set; }
     public int RoomsExplored { get; set; }
+    public int ExpeditionCount { get; set; }
+    public string LastSettlementSummary { get; set; } = "";
     public Enemy? CurrentEnemy { get; set; }
     public List<string> GameLog { get; set; } = [];
     public GameState CurrentStateId { get; set; }
@@ -81,6 +83,8 @@ public class GameSession
 
             CurrentFloor = CurrentFloor,
             RoomsExplored = RoomsExplored,
+            ExpeditionCount = ExpeditionCount,
+            LastSettlementSummary = LastSettlementSummary,
             GameLog = new List<string>(GameLog),
         };
 
@@ -147,6 +151,8 @@ public class GameSession
         {
             CurrentFloor = data.CurrentFloor,
             RoomsExplored = data.RoomsExplored,
+            ExpeditionCount = data.ExpeditionCount,
+            LastSettlementSummary = data.LastSettlementSummary ?? "",
             GameLog = new List<string>(data.GameLog),
         };
 

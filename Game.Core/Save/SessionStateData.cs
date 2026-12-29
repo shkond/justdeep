@@ -12,6 +12,8 @@ public class SessionStateData
 
     public int CurrentFloor { get; set; }
     public int RoomsExplored { get; set; }
+    public int ExpeditionCount { get; set; }
+    public string LastSettlementSummary { get; set; } = "";
     public List<string> GameLog { get; set; } = [];
 
     // ── Shared inventories only (Stash / Loot) ──
