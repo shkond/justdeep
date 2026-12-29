@@ -47,7 +47,7 @@ public class InBaseMode : IGameMode
         else if (!IsFullyRecovered)
         {
             IsFullyRecovered = true;
-            if (session.AutoRelaunchInBase)
+            if (session.AutoRelaunchInBase && engine.Automation.AutoReexpeditionEnabled)
             {
                 session.AddToLog("HP全回復。再遠征を自動開始する。");
                 engine.LaunchExpedition();

@@ -21,6 +21,7 @@ public class Party
 
     public bool IsAlive => _members.Any(m => m.IsAlive);
     public bool ShouldRetreat => _members.Any(m => m.ShouldRetreat);
+    public bool ShouldRetreatAt(double hpThresholdRatio) => _members.Any(m => m.ShouldRetreatAt(hpThresholdRatio));
     public bool IsFullyHealed => _members.All(m => m.CurrentHp >= m.TotalMaxHp);
     public bool AnyCritical => _members.Any(m => m.IsAlive && m.HpPercent <= 30);
     public bool AllDown => _members.All(m => !m.IsAlive);

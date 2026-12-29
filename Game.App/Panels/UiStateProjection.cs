@@ -14,7 +14,7 @@ namespace Game.App.Panels;
 /// </summary>
 public static class UiStateProjection
 {
-    public static UiState FromEngine(GameEngine engine)
+    public static UiState FromEngine(GameEngine engine, bool hasSaveData = false)
     {
         var s = engine.Session;
         var e = s.CurrentEnemy;
@@ -130,7 +130,11 @@ public static class UiStateProjection
             PartyCarryCapacity: s.Party.GetTotalCarryCapacity(),
             CarriedItemsSummary: carriedItemsSummary,
             StashSummary: stashSummary,
-            LastSettlementSummary: s.LastSettlementSummary
+            LastSettlementSummary: s.LastSettlementSummary,
+            RetreatHpThreshold: engine.Automation.RetreatHpThreshold,
+            AutoReturnEnabled: engine.Automation.AutoReturnEnabled,
+            AutoReexpeditionEnabled: engine.Automation.AutoReexpeditionEnabled,
+            HasSaveData: hasSaveData
         );
     }
 

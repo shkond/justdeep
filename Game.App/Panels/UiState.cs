@@ -99,7 +99,13 @@ public record UiState(
     double PartyCarryCapacity = 0,
     string CarriedItemsSummary = "",
     string StashSummary = "",
-    string LastSettlementSummary = ""
+    string LastSettlementSummary = "",
+    // Automation
+    double RetreatHpThreshold = 0.3,
+    bool AutoReturnEnabled = true,
+    bool AutoReexpeditionEnabled = true,
+    // Save state
+    bool HasSaveData = false
 )
 {
     /// <summary>Sensible default state for MainMenu before game start.</summary>
@@ -138,6 +144,10 @@ public record UiState(
                && EnemyMaxHp == other.EnemyMaxHp
                && EnemyAttack == other.EnemyAttack
                && EnemyDefense == other.EnemyDefense
+               && PartyTotalGold == other.PartyTotalGold
+               && PotionCount == other.PotionCount
+               && IronOreCount == other.IronOreCount
+               && AutoRelaunchInBase == other.AutoRelaunchInBase
                && ReturnRemainingTime.Equals(other.ReturnRemainingTime)
                && ExpeditionCount == other.ExpeditionCount
                && PartyCarriedWeight.Equals(other.PartyCarriedWeight)
@@ -145,8 +155,17 @@ public record UiState(
                && CarriedItemsSummary == other.CarriedItemsSummary
                && StashSummary == other.StashSummary
                && LastSettlementSummary == other.LastSettlementSummary
+               && RetreatHpThreshold.Equals(other.RetreatHpThreshold)
+               && AutoReturnEnabled == other.AutoReturnEnabled
+               && AutoReexpeditionEnabled == other.AutoReexpeditionEnabled
+               && HasSaveData == other.HasSaveData
                && Players.SequenceEqual(other.Players)
-               && GameLog.SequenceEqual(other.GameLog);
+               && GameLog.SequenceEqual(other.GameLog)
+               && NullableSequenceEqual(ReservePlayers, other.ReservePlayers)
+               && NullableSequenceEqual(AvailableItems, other.AvailableItems)
+               && NullableSequenceEqual(ShopItems, other.ShopItems)
+               && NullableSequenceEqual(CraftingRecipes, other.CraftingRecipes)
+               && NullableSequenceEqual(Facilities, other.Facilities);
     }
 
     public override int GetHashCode()
@@ -161,6 +180,10 @@ public record UiState(
         hash.Add(EnemyMaxHp);
         hash.Add(EnemyAttack);
         hash.Add(EnemyDefense);
+        hash.Add(PartyTotalGold);
+        hash.Add(PotionCount);
+        hash.Add(IronOreCount);
+        hash.Add(AutoRelaunchInBase);
         hash.Add(ReturnRemainingTime);
         hash.Add(ExpeditionCount);
         hash.Add(PartyCarriedWeight);
@@ -168,6 +191,10 @@ public record UiState(
         hash.Add(CarriedItemsSummary);
         hash.Add(StashSummary);
         hash.Add(LastSettlementSummary);
+        hash.Add(RetreatHpThreshold);
+        hash.Add(AutoReturnEnabled);
+        hash.Add(AutoReexpeditionEnabled);
+        hash.Add(HasSaveData);
 
         foreach (var player in Players)
         {
@@ -179,6 +206,28 @@ public record UiState(
             hash.Add(log);
         }
 
+        AddSequenceHash(ref hash, ReservePlayers);
+        AddSequenceHash(ref hash, AvailableItems);
+        AddSequenceHash(ref hash, ShopItems);
+        AddSequenceHash(ref hash, CraftingRecipes);
+        AddSequenceHash(ref hash, Facilities);
+
         return hash.ToHashCode();
+    }
+
+    private static bool NullableSequenceEqual<T>(IReadOnlyList<T>? a, IReadOnlyList<T>? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+        return a.SequenceEqual(b);
+    }
+
+    private static void AddSequenceHash<T>(ref HashCode hash, IReadOnlyList<T>? list)
+    {
+        if (list is null) return;
+        foreach (var item in list)
+        {
+            hash.Add(item);
+        }
     }
 }

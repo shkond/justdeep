@@ -132,6 +132,9 @@ public partial class BasePanelViewModel : PanelViewModelBase
     private bool _autoRelaunchInBase = true;
 
     [ObservableProperty]
+    private bool _canLoadGame;
+
+    [ObservableProperty]
     private string _resourceSummaryText = "";
 
     [ObservableProperty]
@@ -180,6 +183,7 @@ public partial class BasePanelViewModel : PanelViewModelBase
     protected override void OnStateChanged(UiState state)
     {
         IsVisible = state.Mode == GameState.InBase;
+        CanLoadGame = state.HasSaveData;
 
         if (!IsVisible) return;
 
@@ -340,5 +344,17 @@ public partial class BasePanelViewModel : PanelViewModelBase
         if (string.IsNullOrWhiteSpace(NewMemberName)) return;
         Commands.HireMember(NewMemberName);
         NewMemberName = "";
+    }
+
+    [RelayCommand]
+    private void SaveGame()
+    {
+        Commands.SaveGame();
+    }
+
+    [RelayCommand]
+    private void LoadGame()
+    {
+        Commands.LoadGame();
     }
 }

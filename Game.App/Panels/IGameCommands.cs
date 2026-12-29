@@ -32,4 +32,10 @@ public interface IGameCommands
 
     void UpgradeFacility(FacilityType facilityType);
     void SetAutoRelaunchInBase(bool enabled);
+
+    void SaveGame();
+    void LoadGame();
+    void SetRetreatHpThreshold(double threshold);
+    void SetAutoReturnEnabled(bool enabled);
+    void SetAutoReexpeditionEnabled(bool enabled);
 }

@@ -14,6 +14,7 @@ namespace Game.Core;
 public class GameEngine
 {
     public const int HireMemberGoldCost = 50;
+    private readonly ISaveStorage? _saveStorage;
 
     public GameSession Session { get; private set; }
     public IGameMode CurrentMode { get; private set; }
@@ -22,9 +23,13 @@ public class GameEngine
     public ulong RunSeed { get; private set; }
     public ItemRegistry ItemRegistry { get; private set; }
     public CraftingRegistry CraftingRegistry { get; private set; }
+    public AutomationStateData Automation { get; private set; } = new();
 
-    public GameEngine()
+    public event Action? GameSaved;
+
+    public GameEngine(ISaveStorage? saveStorage = null)
     {
+        _saveStorage = saveStorage;
         // Initialized to a stub session in MainMenu state
         Session = new GameSession(new Party([new Player("冒険者")]));
         Rng = new XoshiroRng(0);
@@ -134,6 +139,48 @@ public class GameEngine
         CurrentMode = newMode;
         Session.CurrentStateId = newMode.ModeId;
         newMode.Enter(Session, this);
+
+        if (newMode.ModeId == GameState.InBase)
+        {
+            TryAutoSave();
+        }
+    }
+
+    /// <summary>
+    /// Evaluate whether the party should retreat based on current automation settings.
+    /// </summary>
+    public bool ShouldRetreat()
+    {
+        if (!Automation.AutoReturnEnabled)
+            return false;
+
+        double threshold = Math.Clamp(Automation.RetreatHpThreshold, 0.0, 1.0);
+        return Session.Party.ShouldRetreatAt(threshold);
+    }
+
+    public void SetRetreatHpThreshold(double threshold)
+    {
+        Automation.RetreatHpThreshold = Math.Clamp(threshold, 0.0, 1.0);
+    }
+
+    public void SetAutoReturnEnabled(bool enabled)
+    {
+        Automation.AutoReturnEnabled = enabled;
+    }
+
+    public void SetAutoReexpeditionEnabled(bool enabled)
+    {
+        Automation.AutoReexpeditionEnabled = enabled;
+    }
+
+    public void UpdateAutomation(
+        double retreatHpThreshold,
+        bool autoReturnEnabled,
+        bool autoReexpeditionEnabled = true)
+    {
+        Automation.RetreatHpThreshold = Math.Clamp(retreatHpThreshold, 0.0, 1.0);
+        Automation.AutoReturnEnabled = autoReturnEnabled;
+        Automation.AutoReexpeditionEnabled = autoReexpeditionEnabled;
     }
 
     // ══════════════════════════════════════════════
@@ -475,7 +522,7 @@ public class GameEngine
     /// </summary>
     public string? GetAutoRetreatReason(bool includeInventoryCheck = true)
     {
-        if (Session.Party.ShouldRetreat)
+        if (ShouldRetreat())
             return "HP危険";
 
         if (includeInventoryCheck && Session.Party.IsInventoryFull(ItemRegistry, InventoryRetreatThreshold))
@@ -812,8 +859,52 @@ public class GameEngine
     }
 
     // ══════════════════════════════════════════════
-    //  Save / Load (DTO conversion only — no I/O)
+    //  Save / Load (DTO conversion + optional ISaveStorage)
     // ══════════════════════════════════════════════
+
+    /// <summary>Whether save data exists in the configured storage.</summary>
+    public bool HasSaveData() => _saveStorage?.Exists() ?? false;
+
+    /// <summary>Persist current game state to the configured storage.</summary>
+    public bool SaveGame()
+    {
+        if (_saveStorage is null)
+            return false;
+
+        _saveStorage.Save(CreateSaveData());
+        GameSaved?.Invoke();
+        return true;
+    }
+
+    /// <summary>Load game state from the configured storage.</summary>
+    public bool LoadGame()
+    {
+        if (_saveStorage is null)
+            return false;
+
+        var data = _saveStorage.Load();
+        if (data is null)
+            return false;
+
+        LoadSaveData(data);
+        return true;
+    }
+
+    private void TryAutoSave()
+    {
+        if (_saveStorage is null)
+            return;
+
+        try
+        {
+            SaveGame();
+            Session.AddToLog("拠点到着時にオートセーブしました。");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Session.AddToLog($"オートセーブに失敗しました: {ex.Message}");
+        }
+    }
 
     /// <summary>
     /// Create a full save snapshot.
@@ -830,7 +921,13 @@ public class GameEngine
             ComponentStates = Components
                 .Select(c => c.ToSaveData())
                 .ToList(),
-            AutomationState = new AutomationStateData()  // Stub
+            AutomationState = new AutomationStateData
+            {
+                RetreatHpThreshold = Math.Clamp(Automation.RetreatHpThreshold, 0.0, 1.0),
+                AutoReturnEnabled = Automation.AutoReturnEnabled,
+                AutoReexpeditionEnabled = Automation.AutoReexpeditionEnabled,
+                TaskQueue = new List<string>(Automation.TaskQueue)
+            }
         };
     }
 
@@ -839,9 +936,20 @@ public class GameEngine
     /// </summary>
     public void LoadSaveData(GameSaveData data)
     {
+        ArgumentNullException.ThrowIfNull(data);
+
         RunSeed = data.RunSeed;
         Rng = XoshiroRng.FromState(data.RngState);
         Session = GameSession.FromSnapshot(data.SessionState, ItemRegistry);
+
+        var automation = data.AutomationState ?? new AutomationStateData();
+        Automation = new AutomationStateData
+        {
+            RetreatHpThreshold = Math.Clamp(automation.RetreatHpThreshold, 0.0, 1.0),
+            AutoReturnEnabled = automation.AutoReturnEnabled,
+            AutoReexpeditionEnabled = automation.AutoReexpeditionEnabled,
+            TaskQueue = new List<string>(automation.TaskQueue ?? [])
+        };
 
         // Restore mode from polymorphic DTO
         CurrentMode = data.ModeState switch
@@ -953,18 +1061,16 @@ public class GameEngine
 
     private InCombatMode RestoreCombatMode(InCombatModeData data)
     {
-        var mode = new InCombatMode
+        Enemy? enemy = data.CurrentEnemy is not null
+            ? Enemy.FromSaveData(data.CurrentEnemy)
+            : null;
+        Session.CurrentEnemy = enemy;
+
+        return new InCombatMode(enemy)
         {
             ActionTimer = data.ActionTimer,
             TurnCount = data.TurnCount
         };
-
-        if (data.CurrentEnemy != null)
-        {
-            Session.CurrentEnemy = Enemy.FromSaveData(data.CurrentEnemy);
-        }
-
-        return mode;
     }
 
     private ShoppingMode RestoreShoppingMode(ShoppingModeData data)
@@ -984,12 +1090,13 @@ public class GameEngine
         };
     }
 
-    private static InBaseMode RestoreInBaseMode(InBaseModeData data)
+    private InBaseMode RestoreInBaseMode(InBaseModeData data)
     {
         return new InBaseMode
         {
             ActionTimer = data.ActionTimer,
-            RecoveryTimer = data.RecoveryTimer
+            RecoveryTimer = data.RecoveryTimer,
+            IsFullyRecovered = Session.Party.IsFullyHealed
         };
     }
 }
