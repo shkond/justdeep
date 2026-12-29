@@ -6,9 +6,26 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Game.Core;
 using Game.Core.Adventurers;
+using Game.Core.Crafting;
 using Game.Core.Items;
 
 namespace Game.App.Panels;
+
+public sealed class CraftingPolicyOptionViewModel
+{
+    public CraftingPolicy Policy { get; }
+    public string Label { get; }
+    public string Description { get; }
+
+    public CraftingPolicyOptionViewModel(CraftingPolicy policy, string label, string description)
+    {
+        Policy = policy;
+        Label = label;
+        Description = description;
+    }
+
+    public override string ToString() => Label;
+}
 
 public sealed class RoleOptionViewModel
 {
@@ -50,8 +67,8 @@ internal static class MemberRoleUiHelper
 
     public static string FormatStatsText(PlayerSnapshot player)
     {
-        if (player.Stats is null) return "";
-        var s = player.Stats;
+        var s = player.EffectiveStats ?? player.Stats;
+        if (s is null) return "";
         return $"STR:{s.STR} DEX:{s.DEX} INT:{s.INT} SEN:{s.SEN} END:{s.END} WIL:{s.WIL}";
     }
 
@@ -78,8 +95,9 @@ public sealed class EquipmentItemRowViewModel
 
     public EquipmentItemRowViewModel(InventoryItemSnapshot item, Guid targetPlayerId, IGameCommands commands)
     {
-        var upgradeSuffix = item.UpgradeLevel > 0 ? $" +{item.UpgradeLevel}" : "";
-        DisplayText = $"{item.Name}{upgradeSuffix} x{item.Quantity}";
+        var slotPrefix = item.Slot.HasValue ? $"[{EquipmentSlotHelper.GetDisplayName(item.Slot.Value)}] " : "";
+        var formattedName = ItemQualityHelper.FormatItemName(item.Name, item.Quality, item.UpgradeLevel, item.Specialization);
+        DisplayText = $"{slotPrefix}{formattedName} x{item.Quantity}";
         EquipCommand = new RelayCommand(() => commands.EquipItem(targetPlayerId, item.DefinitionId));
     }
 }
@@ -91,12 +109,17 @@ public sealed class CraftingRecipeRowViewModel
     public bool CanCraft { get; }
     public IRelayCommand CraftCommand { get; }
 
-    public CraftingRecipeRowViewModel(CraftingRecipeSnapshot recipe, IGameCommands commands)
+    public CraftingRecipeRowViewModel(
+        CraftingRecipeSnapshot recipe,
+        CraftingPolicy policy,
+        string costSummary,
+        bool canCraft,
+        IGameCommands commands)
     {
         DisplayText = $"{recipe.Name} → {recipe.OutputName}";
-        CostText = $"必要: {recipe.CostSummary}";
-        CanCraft = recipe.CanCraft;
-        CraftCommand = new RelayCommand(() => commands.CraftItem(recipe.RecipeId), () => recipe.CanCraft);
+        CostText = $"必要: {costSummary}";
+        CanCraft = canCraft;
+        CraftCommand = new RelayCommand(() => commands.CraftItem(recipe.RecipeId, policy), () => canCraft);
     }
 }
 
@@ -245,6 +268,7 @@ public partial class BasePanelViewModel : PanelViewModelBase
     private Guid? _leaderId;
     private Guid? _potionTargetId;
     private int _partyTotalGold;
+    private IReadOnlyList<CraftingRecipeSnapshot> _cachedRecipes = [];
 
     [ObservableProperty]
     private double _hpPercent = 100;
@@ -280,10 +304,28 @@ public partial class BasePanelViewModel : PanelViewModelBase
     private string _equippedArmorText = "防具: なし";
 
     [ObservableProperty]
+    private string _equippedShieldText = "盾: なし";
+
+    [ObservableProperty]
+    private string _equippedLegsText = "足: なし";
+
+    [ObservableProperty]
+    private string _equippedAccessoryText = "装飾品: なし";
+
+    [ObservableProperty]
     private bool _canUnequipWeapon;
 
     [ObservableProperty]
     private bool _canUnequipArmor;
+
+    [ObservableProperty]
+    private bool _canUnequipShield;
+
+    [ObservableProperty]
+    private bool _canUnequipLegs;
+
+    [ObservableProperty]
+    private bool _canUnequipAccessory;
 
     [ObservableProperty]
     private bool _canEnhanceWeapon;
@@ -292,11 +334,24 @@ public partial class BasePanelViewModel : PanelViewModelBase
     private string _enhanceWeaponLabel = "武器強化";
 
     [ObservableProperty]
+    private CraftingPolicyOptionViewModel? _selectedCraftingPolicyOption;
+
+    [ObservableProperty]
+    private string _selectedCraftingPolicyDescription = "";
+
+    [ObservableProperty]
+    private string _activeCrafterSummary = "";
+
+    [ObservableProperty]
+    private string _materialQualitySummary = "";
+
+    [ObservableProperty]
     private string _newMemberName = "";
 
     [ObservableProperty]
     private bool _canHireMember;
 
+    public IReadOnlyList<CraftingPolicyOptionViewModel> CraftingPolicyOptions { get; }
     public ObservableCollection<EquipmentItemRowViewModel> EquippableItems { get; } = [];
     public ObservableCollection<CraftingRecipeRowViewModel> Recipes { get; } = [];
     public ObservableCollection<PartyMemberRowViewModel> PartyMembers { get; } = [];
@@ -306,11 +361,26 @@ public partial class BasePanelViewModel : PanelViewModelBase
     public BasePanelViewModel(IUiStateStore store, IGameCommands commands)
         : base(store, commands)
     {
+        CraftingPolicyOptions = Enum.GetValues<CraftingPolicy>()
+            .Select(policy =>
+            {
+                var spec = CraftingPolicyHelper.GetSpec(policy);
+                return new CraftingPolicyOptionViewModel(policy, spec.DisplayName, spec.Description);
+            })
+            .ToArray();
+        SelectedCraftingPolicyOption = CraftingPolicyOptions.First(o => o.Policy == CraftingPolicy.Standard);
+        SelectedCraftingPolicyDescription = SelectedCraftingPolicyOption.Description;
     }
 
     partial void OnNewMemberNameChanged(string value)
     {
         UpdateCanHireMember();
+    }
+
+    partial void OnSelectedCraftingPolicyOptionChanged(CraftingPolicyOptionViewModel? value)
+    {
+        SelectedCraftingPolicyDescription = value?.Description ?? "";
+        RebuildRecipes();
     }
 
     protected override void OnStateChanged(UiState state)
@@ -349,6 +419,8 @@ public partial class BasePanelViewModel : PanelViewModelBase
 
         AutoRelaunchInBase = state.AutoRelaunchInBase;
         ResourceSummaryText = $"資金: {state.PartyTotalGold}G  |  ポーション: {state.PotionCount}  |  鉄鉱石: {state.IronOreCount}";
+        ActiveCrafterSummary = state.ActiveCrafterSummary;
+        MaterialQualitySummary = state.MaterialQualitySummary;
 
         var potionTarget = state.Players.FirstOrDefault(p => p.CurrentHp > 0 && p.CurrentHp < p.MaxHp) ?? player;
         _potionTargetId = potionTarget?.PlayerId;
@@ -359,8 +431,14 @@ public partial class BasePanelViewModel : PanelViewModelBase
 
         EquippedWeaponText = $"武器: {player?.EquippedWeapon ?? "なし"}";
         EquippedArmorText = $"防具: {player?.EquippedArmor ?? "なし"}";
+        EquippedShieldText = $"盾: {player?.EquippedShield ?? "なし"}";
+        EquippedLegsText = $"足: {player?.EquippedLegs ?? "なし"}";
+        EquippedAccessoryText = $"装飾品: {player?.EquippedAccessory ?? "なし"}";
         CanUnequipWeapon = player?.EquippedWeapon is not null;
         CanUnequipArmor = player?.EquippedArmor is not null;
+        CanUnequipShield = player?.EquippedShield is not null;
+        CanUnequipLegs = player?.EquippedLegs is not null;
+        CanUnequipAccessory = player?.EquippedAccessory is not null;
 
         int weaponUpgradeLevel = player?.WeaponUpgradeLevel ?? 0;
         int enhanceOreCost = 1 + weaponUpgradeLevel;
@@ -379,14 +457,8 @@ public partial class BasePanelViewModel : PanelViewModelBase
             }
         }
 
-        Recipes.Clear();
-        if (state.CraftingRecipes is not null)
-        {
-            foreach (var recipe in state.CraftingRecipes)
-            {
-                Recipes.Add(new CraftingRecipeRowViewModel(recipe, Commands));
-            }
-        }
+        _cachedRecipes = state.CraftingRecipes ?? [];
+        RebuildRecipes();
 
         PartyMembers.Clear();
         bool canRemove = state.Players.Count > 1;
@@ -415,6 +487,35 @@ public partial class BasePanelViewModel : PanelViewModelBase
         }
 
         UpdateCanHireMember();
+    }
+
+    private void RebuildRecipes()
+    {
+        Recipes.Clear();
+        var policy = SelectedCraftingPolicyOption?.Policy ?? CraftingPolicy.Standard;
+
+        foreach (var recipe in _cachedRecipes)
+        {
+            string costText;
+            bool canCraft;
+            if (recipe.BaseGoldCost == 0 && string.IsNullOrEmpty(recipe.IngredientsSummary))
+            {
+                costText = recipe.CostSummary;
+                canCraft = recipe.CanCraft;
+            }
+            else
+            {
+                int goldCost = CraftingPolicyHelper.GetEffectiveGoldCost(recipe.BaseGoldCost, policy);
+                costText = goldCost > 0
+                    ? (string.IsNullOrEmpty(recipe.IngredientsSummary)
+                        ? $"{goldCost}G"
+                        : $"{recipe.IngredientsSummary}, {goldCost}G")
+                    : recipe.IngredientsSummary;
+                canCraft = recipe.HasIngredients && _partyTotalGold >= goldCost;
+            }
+
+            Recipes.Add(new CraftingRecipeRowViewModel(recipe, policy, costText, canCraft, Commands));
+        }
     }
 
     private void UpdateCanHireMember()
@@ -459,6 +560,33 @@ public partial class BasePanelViewModel : PanelViewModelBase
         if (_leaderId.HasValue)
         {
             Commands.UnequipItem(_leaderId.Value, EquipmentSlot.Armor);
+        }
+    }
+
+    [RelayCommand]
+    private void UnequipShield()
+    {
+        if (_leaderId.HasValue)
+        {
+            Commands.UnequipItem(_leaderId.Value, EquipmentSlot.Shield);
+        }
+    }
+
+    [RelayCommand]
+    private void UnequipLegs()
+    {
+        if (_leaderId.HasValue)
+        {
+            Commands.UnequipItem(_leaderId.Value, EquipmentSlot.Legs);
+        }
+    }
+
+    [RelayCommand]
+    private void UnequipAccessory()
+    {
+        if (_leaderId.HasValue)
+        {
+            Commands.UnequipItem(_leaderId.Value, EquipmentSlot.Accessory);
         }
     }
 

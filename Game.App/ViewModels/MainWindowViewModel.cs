@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Game.Core;
 using Game.Core.Adventurers;
 using Game.Core.Base;
+using Game.Core.Crafting;
 using Game.Core.Items;
 using Game.Core.Save;
 using Game.Core.States;
@@ -145,9 +146,9 @@ public partial class MainWindowViewModel : ViewModelBase, IGameCommands
         SyncUiState();
     }
 
-    public void CraftItem(string recipeId)
+    public void CraftItem(string recipeId, CraftingPolicy policy = CraftingPolicy.Standard)
     {
-        _engine.CraftItem(recipeId);
+        _engine.CraftItem(recipeId, policy);
         SyncUiState();
     }
 

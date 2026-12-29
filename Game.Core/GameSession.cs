@@ -199,6 +199,8 @@ public class GameSession
                 Slot = slot,
                 DefinitionId = item.DefinitionId,
                 UpgradeLevel = item.UpgradeLevel,
+                Quality = ItemQualityHelper.Normalize(item.Quality),
+                Specialization = ItemQualityHelper.Normalize(item.Specialization),
             });
         }
 
@@ -262,19 +264,24 @@ public class GameSession
             player.PersonalInventory = FromContainerData(p.PersonalInventory);
         }
 
-        player.SyncInventoryCarryCapacity();
-
         if (p.EquippedItems is not null)
         {
             foreach (var equipped in p.EquippedItems)
             {
                 if (string.IsNullOrWhiteSpace(equipped.DefinitionId)) continue;
-                var instance = new ItemInstance(equipped.DefinitionId, 1, equipped.UpgradeLevel);
+                var instance = new ItemInstance(
+                    equipped.DefinitionId,
+                    1,
+                    equipped.UpgradeLevel,
+                    ItemQualityHelper.Normalize(equipped.Quality),
+                    ItemQualityHelper.Normalize(equipped.Specialization));
                 player.Equip(instance, registry);
             }
         }
 
-        // Clamp HP after restoring equipment so accessory HP bonuses are preserved
+        player.SyncInventoryCarryCapacity();
+
+        // Clamp HP after restoring equipment so accessory/END HP bonuses are preserved
         player.CurrentHp = Math.Clamp(p.CurrentHp, 0, player.TotalMaxHp);
 
         return player;
@@ -295,6 +302,8 @@ public class GameSession
                 DefinitionId = entry.DefinitionId,
                 Quantity = entry.Quantity,
                 UpgradeLevel = entry.Item.UpgradeLevel,
+                Quality = ItemQualityHelper.Normalize(entry.Item.Quality),
+                Specialization = ItemQualityHelper.Normalize(entry.Item.Specialization),
             });
         }
 
@@ -307,7 +316,12 @@ public class GameSession
         foreach (var entryData in containerData.Entries)
         {
             container.Entries.Add(new InventoryEntry(
-                new ItemInstance(entryData.DefinitionId, entryData.Quantity, entryData.UpgradeLevel)));
+                new ItemInstance(
+                    entryData.DefinitionId,
+                    entryData.Quantity,
+                    entryData.UpgradeLevel,
+                    ItemQualityHelper.Normalize(entryData.Quality),
+                    ItemQualityHelper.Normalize(entryData.Specialization))));
         }
 
         return container;

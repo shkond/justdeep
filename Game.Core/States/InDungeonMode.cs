@@ -119,6 +119,15 @@ public class InDungeonMode : IGameMode
         engine.TransitionTo(new InCombatMode());
     }
 
+    private static readonly string[] DefaultEquipmentDropIds =
+    [
+        "iron_sword",
+        "leather_armor",
+        "iron_shield",
+        "swift_boots",
+        "artisan_charm",
+    ];
+
     private bool OpenTreasure(GameSession session, GameEngine engine)
     {
         int goldFound = engine.Rng.Next(20, 50) + session.CurrentFloor * 10 + session.Facilities.ExplorationGoldBonus;
@@ -139,12 +148,24 @@ public class InDungeonMode : IGameMode
         }
         else
         {
-            itemId = "iron_sword";
+            itemId = DefaultEquipmentDropIds[engine.Rng.Next(DefaultEquipmentDropIds.Length)];
             qty = 1;
         }
 
-        int added = session.Party.AddLoot(itemId, qty, engine.ItemRegistry);
-        string itemName = engine.ItemRegistry.Get(itemId)?.Name ?? itemId;
+        var itemDef = engine.ItemRegistry.Get(itemId);
+        int oreBonus = itemDef is not null
+                       && itemDef.Tags.Contains("ore")
+                       && session.Party.AliveMembers.Any(m => m.HasTrait(Game.Core.Adventurers.TraitType.OreKnowledge))
+            ? 6
+            : 0;
+        var quality = ItemQualityHelper.RollDropQuality(
+            engine.Rng,
+            session.CurrentFloor,
+            isBossOrTreasure: true,
+            extraBonusShift: oreBonus);
+
+        int added = session.Party.AddLoot(itemId, qty, engine.ItemRegistry, quality);
+        string itemName = ItemQualityHelper.FormatItemName(itemDef?.Name ?? itemId, quality);
 
         if (added == 0)
         {

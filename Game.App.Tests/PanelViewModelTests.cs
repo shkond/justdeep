@@ -2,6 +2,7 @@ using Game.App.Panels;
 using Game.Core;
 using Game.Core.Adventurers;
 using Game.Core.Base;
+using Game.Core.Crafting;
 using Game.Core.Items;
 using Xunit;
 
@@ -24,6 +25,7 @@ public class StubGameCommands : IGameCommands
     public List<(string DefId, int Quantity)> BuyCalls { get; } = [];
     public int LeaveShopCallCount { get; private set; }
     public List<string> CraftCalls { get; } = [];
+    public List<(string RecipeId, CraftingPolicy Policy)> CraftPolicyCalls { get; } = [];
     public List<(Guid PlayerId, EquipmentSlot Slot)> EnhanceCalls { get; } = [];
     public List<string> HireCalls { get; } = [];
     public List<Guid> AddToPartyCalls { get; } = [];
@@ -49,7 +51,11 @@ public class StubGameCommands : IGameCommands
     public void UnequipItem(Guid playerId, EquipmentSlot slot) => UnequipCalls.Add((playerId, slot));
     public void BuyShopItem(string definitionId, int quantity = 1) => BuyCalls.Add((definitionId, quantity));
     public void LeaveShop() => LeaveShopCallCount++;
-    public void CraftItem(string recipeId) => CraftCalls.Add(recipeId);
+    public void CraftItem(string recipeId, CraftingPolicy policy = CraftingPolicy.Standard)
+    {
+        CraftCalls.Add(recipeId);
+        CraftPolicyCalls.Add((recipeId, policy));
+    }
     public void EnhanceEquippedItem(Guid playerId, EquipmentSlot slot) => EnhanceCalls.Add((playerId, slot));
     public void HireMember(string name) => HireCalls.Add(name);
     public void AddToParty(Guid reservePlayerId) => AddToPartyCalls.Add(reservePlayerId);
@@ -965,5 +971,164 @@ public class PanelViewModelTests
         var reserveRow = Assert.Single(vm.ReserveMembers);
         Assert.Equal("特性: 渇血", reserveRow.TraitsText);
         Assert.Contains("運搬 Lv.0(5/20)", reserveRow.ProficienciesText);
+    }
+
+    // ══════════════════════════════════════════════
+    //  Phase 2 Step 3: 5-Slot Equipment & Crafting Policy UI tests
+    // ══════════════════════════════════════════════
+
+    [Fact]
+    public void BaseAndPlayerInfo_FiveSlotEquipment_DisplaysAndRoutesUnequipCommands()
+    {
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var baseVm = new BasePanelViewModel(store, commands);
+        var infoVm = new PlayerInfoPanelViewModel(store, commands);
+
+        var leader = MakePlayer(name: "ナイト") with
+        {
+            EquippedWeapon = "[高品質]鉄の剣(攻撃特化) +1",
+            EquippedArmor = "革の鎧",
+            EquippedShield = "[上質]鉄の盾",
+            EquippedLegs = "[逸品]韋駄天のブーツ(機動特化)",
+            EquippedAccessory = "職人の護符",
+            EffectiveStats = new AdventurerStatsSnapshot(6, 9, 6, 7, 7, 7),
+        };
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = [leader],
+            AvailableItems =
+            [
+                new InventoryItemSnapshot("iron_shield", "鉄の盾", ItemCategory.Equipment, 1, 0, EquipmentSlot.Shield, ItemQuality.Fine),
+            ],
+        });
+
+        Assert.Equal("武器: [高品質]鉄の剣(攻撃特化) +1", baseVm.EquippedWeaponText);
+        Assert.Equal("防具: 革の鎧", baseVm.EquippedArmorText);
+        Assert.Equal("盾: [上質]鉄の盾", baseVm.EquippedShieldText);
+        Assert.Equal("足: [逸品]韋駄天のブーツ(機動特化)", baseVm.EquippedLegsText);
+        Assert.Equal("装飾品: 職人の護符", baseVm.EquippedAccessoryText);
+        Assert.True(baseVm.CanUnequipShield);
+        Assert.True(baseVm.CanUnequipLegs);
+        Assert.True(baseVm.CanUnequipAccessory);
+
+        Assert.Equal("[盾] [上質]鉄の盾 x1", Assert.Single(baseVm.EquippableItems).DisplayText);
+
+        baseVm.UnequipShieldCommand.Execute(null);
+        baseVm.UnequipLegsCommand.Execute(null);
+        baseVm.UnequipAccessoryCommand.Execute(null);
+        Assert.Equal(
+            [
+                (leader.PlayerId, EquipmentSlot.Shield),
+                (leader.PlayerId, EquipmentSlot.Legs),
+                (leader.PlayerId, EquipmentSlot.Accessory),
+            ],
+            commands.UnequipCalls);
+
+        Assert.Contains("盾: [上質]鉄の盾", infoVm.PlayerStats);
+        Assert.Contains("足: [逸品]韋駄天のブーツ(機動特化)", infoVm.PlayerStats);
+        Assert.Contains("装飾品: 職人の護符", infoVm.PlayerStats);
+        Assert.Contains("STR:6 DEX:9 INT:6", infoVm.PlayerStats);
+        Assert.Contains("SEN:7 END:7 WIL:7", infoVm.PlayerStats);
+    }
+
+    [Fact]
+    public void Base_CraftingPolicySelection_RecalculatesCostAndRoutesPolicy()
+    {
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var vm = new BasePanelViewModel(store, commands);
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = [MakePlayer(gold: 25)],
+            PartyTotalGold = 25,
+            ActiveCrafterSummary = "加工担当: Smith (役職:加工担当 / 適性:45 / 加工Lv.2 / 丁寧)",
+            MaterialQualitySummary = "鉄鉱石の品質内訳: 高品質x2 / 普通x1",
+            CraftingRecipes =
+            [
+                new CraftingRecipeSnapshot(
+                    RecipeId: "craft_iron_sword",
+                    Name: "鉄の剣の鍛造",
+                    OutputName: "鉄の剣x1",
+                    CostSummary: "鉄鉱石x3, 20G",
+                    CanCraft: true,
+                    BaseGoldCost: 20,
+                    IngredientsSummary: "鉄鉱石x3",
+                    HasIngredients: true),
+            ],
+        });
+
+        Assert.Equal("加工担当: Smith (役職:加工担当 / 適性:45 / 加工Lv.2 / 丁寧)", vm.ActiveCrafterSummary);
+        Assert.Equal("鉄鉱石の品質内訳: 高品質x2 / 普通x1", vm.MaterialQualitySummary);
+
+        // Standard: 20G <= 25G -> craftable
+        var standardRow = Assert.Single(vm.Recipes);
+        Assert.Contains("20G", standardRow.CostText);
+        Assert.True(standardRow.CanCraft);
+
+        // Careful: 20 * 1.5 = 30G > 25G -> disabled
+        vm.SelectedCraftingPolicyOption = vm.CraftingPolicyOptions.First(o => o.Policy == CraftingPolicy.Careful);
+        var carefulRow = Assert.Single(vm.Recipes);
+        Assert.Contains("30G", carefulRow.CostText);
+        Assert.False(carefulRow.CanCraft);
+
+        // Hasty: floor(20 * 0.7) = 14G <= 25G -> enabled and routes Hasty policy
+        vm.SelectedCraftingPolicyOption = vm.CraftingPolicyOptions.First(o => o.Policy == CraftingPolicy.Hasty);
+        var hastyRow = Assert.Single(vm.Recipes);
+        Assert.Contains("14G", hastyRow.CostText);
+        Assert.True(hastyRow.CanCraft);
+        hastyRow.CraftCommand.Execute(null);
+
+        // Specialized: ceil(20 * 1.25) = 25G <= 25G -> enabled and routes Specialized policy
+        vm.SelectedCraftingPolicyOption = vm.CraftingPolicyOptions.First(o => o.Policy == CraftingPolicy.Specialized);
+        var specRow = Assert.Single(vm.Recipes);
+        Assert.Contains("25G", specRow.CostText);
+        Assert.True(specRow.CanCraft);
+        specRow.CraftCommand.Execute(null);
+
+        Assert.Equal(
+            [
+                ("craft_iron_sword", CraftingPolicy.Hasty),
+                ("craft_iron_sword", CraftingPolicy.Specialized),
+            ],
+            commands.CraftPolicyCalls);
+    }
+
+    [Fact]
+    public void Projection_MapsFiveSlotsQualityAndCraftingSummaries()
+    {
+        var engine = new GameEngine();
+        engine.StartNewGame(["Smith"], seed: 42, startInBase: true);
+        var smith = engine.Session.Party.Members[0];
+        smith.AssignedRole = AdventurerRole.Crafter;
+        smith.SetTraits([TraitType.Meticulous]);
+        smith.Proficiency.SetEntry(ProficiencyKind.ItemCrafting, level: 2, xp: 0);
+
+        smith.Equip(new ItemInstance("iron_shield", 1, 1, ItemQuality.Superior, CraftingSpecialization.Defense), engine.ItemRegistry);
+        smith.Equip(new ItemInstance("swift_boots", 1, 0, ItemQuality.Fine, CraftingSpecialization.Mobility), engine.ItemRegistry);
+
+        var stash = engine.Session.GetSharedInventory(InventoryKind.Stash);
+        InventoryService.AddItem(stash, "iron_ore", 2, engine.ItemRegistry, ItemQuality.Superior);
+        InventoryService.AddItem(stash, "iron_ore", 1, engine.ItemRegistry, ItemQuality.Poor);
+
+        var projected = UiStateProjection.FromEngine(engine, hasSaveData: false);
+        var p = Assert.Single(projected.Players);
+
+        Assert.Equal("[高品質]鉄の盾(防御特化) +1", p.EquippedShield);
+        Assert.Equal("[上質]韋駄天のブーツ(機動特化)", p.EquippedLegs);
+        Assert.NotNull(p.EffectiveStats);
+        Assert.Equal(smith.TotalStr, p.EffectiveStats!.STR);
+        Assert.Equal(smith.TotalDex, p.EffectiveStats.DEX);
+        Assert.Contains("Smith", projected.ActiveCrafterSummary);
+        Assert.Contains("加工Lv.2", projected.ActiveCrafterSummary);
+        Assert.Contains("丁寧", projected.ActiveCrafterSummary);
+        Assert.Contains("高品質x2", projected.MaterialQualitySummary);
+        Assert.Contains("粗悪x1", projected.MaterialQualitySummary);
+        Assert.Contains("鉄鉱石 x3", projected.StashSummary);
+        Assert.Contains("高品質x2/粗悪x1", projected.StashSummary);
     }
 }

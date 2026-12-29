@@ -284,16 +284,17 @@ public class GameEngine
             source = Session.GetSharedInventory(InventoryKind.Stash);
         }
 
-        if (source is null || !InventoryService.TryTakeOneInstance(source, definitionId, out _))
+        if (source is null || !InventoryService.TryTakeOneInstance(source, definitionId, out var consumedItem) || consumedItem is null)
         {
             Session.AddToLog($"{def.Name}を所持していません。");
             return false;
         }
 
         int hpBefore = player.CurrentHp;
-        effect.Apply(player);
+        effect.Apply(player, consumedItem);
         int healed = player.CurrentHp - hpBefore;
-        Session.AddToLog($"{player.Name}は{def.Name}を使用した！（HP +{healed}）");
+        var formattedName = ItemQualityHelper.FormatItemName(def.Name, consumedItem);
+        Session.AddToLog($"{player.Name}は{formattedName}を使用した！（HP +{healed}）");
         AwardHealingProficiency(player, healed);
         return true;
     }
@@ -341,8 +342,8 @@ public class GameEngine
             ReturnUnequippedItem(player, previous);
         }
 
-        var upgradeSuffix = instance.UpgradeLevel > 0 ? $" +{instance.UpgradeLevel}" : "";
-        Session.AddToLog($"{player.Name}は{def.Name}{upgradeSuffix}を装備した。");
+        var formattedName = ItemQualityHelper.FormatItemName(def.Name, instance);
+        Session.AddToLog($"{player.Name}は{formattedName}を装備した。");
         return true;
     }
 
@@ -368,7 +369,8 @@ public class GameEngine
 
         ReturnUnequippedItem(player, removed);
         var def = ItemRegistry.Get(removed.DefinitionId);
-        Session.AddToLog($"{player.Name}は{def?.Name ?? removed.DefinitionId}を外した。");
+        var formattedName = ItemQualityHelper.FormatItemName(def?.Name ?? removed.DefinitionId, removed);
+        Session.AddToLog($"{player.Name}は{formattedName}を外した。");
         return true;
     }
 
@@ -456,6 +458,12 @@ public class GameEngine
     //  Base: Crafting & Enhancement
     // ══════════════════════════════════════════════
 
+    /// <summary>Outcome of the most recent successful crafting operation.</summary>
+    public CraftingOutcome? LastCraftingOutcome { get; private set; }
+
+    /// <summary>The adventurer who will be chosen by default for base crafting.</summary>
+    public Player? GetActiveBaseCrafter() => ResolveBaseCrafter(null);
+
     /// <summary>
     /// Total quantity of an item accessible from base (stash + party inventories).
     /// </summary>
@@ -467,10 +475,27 @@ public class GameEngine
     }
 
     /// <summary>
-    /// Craft an item using a registered recipe. Valid only in InBase state.
+    /// Craft an item using a registered recipe (backward-compatible overload).
     /// </summary>
-    public bool CraftItem(string recipeId, Guid? crafterPlayerId = null)
+    public bool CraftItem(string recipeId, Guid? crafterPlayerId)
+        => CraftItem(recipeId, CraftingPolicy.Standard, crafterPlayerId);
+
+    /// <summary>
+    /// Craft an item using a registered recipe and crafting policy. Valid only in InBase state.
+    /// </summary>
+    public bool CraftItem(string recipeId, CraftingPolicy policy = CraftingPolicy.Standard, Guid? crafterPlayerId = null)
+        => TryCraftItem(recipeId, policy, crafterPlayerId, out _);
+
+    /// <summary>
+    /// Craft an item using a registered recipe and crafting policy, returning the detailed outcome.
+    /// </summary>
+    public bool TryCraftItem(
+        string recipeId,
+        CraftingPolicy policy,
+        Guid? crafterPlayerId,
+        out CraftingOutcome? outcome)
     {
+        outcome = null;
         if (Session.CurrentStateId != GameState.InBase)
         {
             return false;
@@ -483,6 +508,10 @@ public class GameEngine
             return false;
         }
 
+        var normalizedPolicy = CraftingPolicyHelper.Normalize(policy);
+        var policySpec = CraftingPolicyHelper.GetSpec(normalizedPolicy);
+        int effectiveGoldCost = CraftingPolicyHelper.GetEffectiveGoldCost(recipe.GoldCost, normalizedPolicy);
+
         foreach (var ingredient in recipe.Ingredients)
         {
             if (GetAvailableBaseItemCount(ingredient.DefinitionId) < ingredient.Quantity)
@@ -493,9 +522,9 @@ public class GameEngine
             }
         }
 
-        if (Session.Party.TotalGold < recipe.GoldCost)
+        if (Session.Party.TotalGold < effectiveGoldCost)
         {
-            Session.AddToLog($"ゴールドが足りません！（必要: {recipe.GoldCost}）");
+            Session.AddToLog($"ゴールドが足りません！（必要: {effectiveGoldCost}）");
             return false;
         }
 
@@ -513,51 +542,68 @@ public class GameEngine
             return false;
         }
 
+        var consumedQualities = new List<ItemQuality>();
+        bool usesOre = false;
         foreach (var ingredient in recipe.Ingredients)
         {
-            ConsumeBaseItems(ingredient.DefinitionId, ingredient.Quantity);
+            var ingDef = ItemRegistry.Get(ingredient.DefinitionId);
+            if (ingDef is not null && ingDef.Tags.Contains("ore"))
+            {
+                usesOre = true;
+            }
+
+            consumedQualities.AddRange(
+                ConsumeBaseItemsWithQuality(ingredient.DefinitionId, ingredient.Quantity, policySpec.PreferHighQualityMaterials));
         }
 
-        if (recipe.GoldCost > 0)
+        if (effectiveGoldCost > 0)
         {
-            Session.Party.SpendGold(recipe.GoldCost);
+            Session.Party.SpendGold(effectiveGoldCost);
         }
 
-        double craftingBonus = crafter?.GetCraftingBonus() ?? 0.0;
-        int bonusTier = RollCraftingBonusTier(craftingBonus);
-        var stash = Session.GetSharedInventory(InventoryKind.Stash);
+        outcome = CraftingCalculator.Evaluate(
+            recipe,
+            outputDef,
+            normalizedPolicy,
+            crafter,
+            consumedQualities,
+            usesOre,
+            Rng);
+        LastCraftingOutcome = outcome;
 
+        var stash = Session.GetSharedInventory(InventoryKind.Stash);
         if (outputDef.Category == ItemCategory.Equipment)
         {
-            if (bonusTier > 0)
-            {
-                var craftedInstance = new ItemInstance(recipe.OutputDefinitionId, recipe.OutputQuantity, bonusTier);
-                InventoryService.AddInstance(stash, craftedInstance, ItemRegistry);
-                Session.AddToLog($"加工成功！ 高品質な {outputDef.Name} +{bonusTier} x{recipe.OutputQuantity} を作成した。（担当: {crafter?.Name ?? "拠点"}）");
-            }
-            else
-            {
-                InventoryService.AddItem(stash, recipe.OutputDefinitionId, recipe.OutputQuantity, ItemRegistry);
-                Session.AddToLog($"加工成功！ {outputDef.Name}x{recipe.OutputQuantity} を作成した。");
-            }
+            var craftedInstance = new ItemInstance(
+                recipe.OutputDefinitionId,
+                outcome.OutputQuantity,
+                outcome.BonusUpgradeLevel,
+                outcome.OutputQuality,
+                outcome.Specialization);
+            InventoryService.AddInstance(stash, craftedInstance, ItemRegistry);
         }
         else
         {
-            int totalOutput = recipe.OutputQuantity + bonusTier;
-            InventoryService.AddItem(stash, recipe.OutputDefinitionId, totalOutput, ItemRegistry);
-            if (bonusTier > 0)
-            {
-                Session.AddToLog($"加工成功！ {outputDef.Name}x{totalOutput}（ボーナス+{bonusTier}）を作成した。（担当: {crafter?.Name ?? "拠点"}）");
-            }
-            else
-            {
-                Session.AddToLog($"加工成功！ {outputDef.Name}x{totalOutput} を作成した。");
-            }
+            InventoryService.AddItem(
+                stash,
+                recipe.OutputDefinitionId,
+                outcome.OutputQuantity,
+                ItemRegistry,
+                outcome.OutputQuality,
+                outcome.Specialization);
         }
+
+        var outputLabel = ItemQualityHelper.FormatItemName(
+            outputDef.Name,
+            outcome.OutputQuality,
+            outcome.BonusUpgradeLevel,
+            outcome.Specialization);
+        Session.AddToLog(
+            $"加工成功！ [{policySpec.DisplayName}] {outputLabel} x{outcome.OutputQuantity} を作成した。（品質スコア:{outcome.FinalQualityScore} / 担当:{outcome.CrafterName} / -{effectiveGoldCost}G）");
 
         if (crafter is not null)
         {
-            AwardCraftingProficiency(crafter, 3);
+            AwardCraftingProficiency(crafter, policySpec.ProficiencyXp);
         }
 
         return true;
@@ -645,6 +691,7 @@ public class GameEngine
         var entry = stash.Entries
             .Where(e => e.DefinitionId == definitionId && e.Quantity > 0)
             .OrderByDescending(e => e.Item.UpgradeLevel)
+            .ThenByDescending(e => (int)ItemQualityHelper.Normalize(e.Item.Quality))
             .FirstOrDefault();
 
         if (entry is null)
@@ -666,7 +713,12 @@ public class GameEngine
             Session.Party.SpendGold(goldCost);
 
             entry.Quantity -= 1;
-            var upgraded = new ItemInstance(entry.DefinitionId, 1, entry.Item.UpgradeLevel + 1);
+            var upgraded = new ItemInstance(
+                entry.DefinitionId,
+                1,
+                entry.Item.UpgradeLevel + 1,
+                entry.Item.Quality,
+                entry.Item.Specialization);
             stash.Entries.Add(new InventoryEntry(upgraded));
             Session.AddToLog($"倉庫の{def.Name}を +{upgraded.UpgradeLevel} に強化した！（-{oreCost} 鉄鉱石, -{goldCost} G）");
             var crafter = ResolveBaseCrafter(null);
@@ -1115,6 +1167,34 @@ public class GameEngine
         }
     }
 
+    private List<ItemQuality> ConsumeBaseItemsWithQuality(string definitionId, int quantity, bool preferHighQuality)
+    {
+        var consumed = new List<ItemQuality>();
+        int remaining = quantity;
+        if (remaining <= 0) return consumed;
+
+        var stash = Session.GetSharedInventory(InventoryKind.Stash);
+        int fromStash = Math.Min(remaining, InventoryService.CountItem(stash, definitionId));
+        if (fromStash > 0 && InventoryService.TryRemoveItemsWithQuality(stash, definitionId, fromStash, preferHighQuality, out var stashQualities))
+        {
+            consumed.AddRange(stashQualities);
+            remaining -= fromStash;
+        }
+
+        foreach (var member in Session.Party.Members)
+        {
+            if (remaining <= 0) break;
+            int fromMember = Math.Min(remaining, InventoryService.CountItem(member.PersonalInventory, definitionId));
+            if (fromMember > 0 && InventoryService.TryRemoveItemsWithQuality(member.PersonalInventory, definitionId, fromMember, preferHighQuality, out var memberQualities))
+            {
+                consumed.AddRange(memberQualities);
+                remaining -= fromMember;
+            }
+        }
+
+        return consumed;
+    }
+
     private bool CanPayEnhancement(int oreCost, int goldCost)
     {
         if (GetAvailableBaseItemCount(BaseFacilities.UpgradeMaterialId) < oreCost)
@@ -1165,21 +1245,8 @@ public class GameEngine
             .Concat(Session.ReserveMembers)
             .OrderBy(p => p.AssignedRole == AdventurerRole.Crafter ? 0 : 1)
             .ThenByDescending(p => p.GetCraftingBonus())
-            .ThenByDescending(p => p.Aptitude.GetScore(AdventurerRole.Crafter))
+            .ThenByDescending(p => p.EffectiveAptitude.GetScore(AdventurerRole.Crafter))
             .FirstOrDefault();
-    }
-
-    private int RollCraftingBonusTier(double bonus)
-    {
-        if (bonus <= 0)
-        {
-            return 0;
-        }
-
-        int guaranteed = (int)Math.Floor(bonus + 1e-9);
-        double frac = Math.Max(0.0, bonus - guaranteed);
-        bool proc = frac > 1e-9 && Rng.Next(1000) < (int)Math.Round(frac * 1000);
-        return guaranteed + (proc ? 1 : 0);
     }
 
     private void AwardCraftingProficiency(Player crafter, int amount)

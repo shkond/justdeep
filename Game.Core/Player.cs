@@ -40,9 +40,9 @@ public class Player
     public int Gold { get; set; }
 
     // ── Inventory capacity ──
-    /// <summary>Maximum total weight the player can carry.</summary>
+    /// <summary>Maximum total weight the player can carry (including equipment STR bonuses).</summary>
     public double CarryCapacity =>
-        Stats.CarryCapacity
+        EffectiveStats.CarryCapacity
         + (Level - 1) * 5.0
         + (HasTrait(TraitType.PackMule) ? PackMuleTrait.CarryBonus : 0.0)
         + ProficiencyRecord.GetCarryBonus(Proficiency.GetLevel(ProficiencyKind.Carrying));
@@ -58,6 +58,8 @@ public class Player
     {
         [EquipmentSlot.Weapon] = null,
         [EquipmentSlot.Armor] = null,
+        [EquipmentSlot.Shield] = null,
+        [EquipmentSlot.Legs] = null,
         [EquipmentSlot.Accessory] = null,
     };
 
@@ -143,34 +145,64 @@ public class Player
 
     // ── Equipment stat bonuses ──
 
-    /// <summary>Sum of AttackBonus from all equipped items (including upgrade level).</summary>
-    public int EquipmentAttackBonus => ComputeEquipmentBonus((data, level) => data.GetEffectiveAttackBonus(level));
+    /// <summary>Sum of AttackBonus from all equipped items (including upgrade level, quality, specialization).</summary>
+    public int EquipmentAttackBonus => ComputeEquipmentBonus((data, item) => data.GetEffectiveAttackBonus(item.UpgradeLevel, item.Quality, item.Specialization));
 
-    /// <summary>Sum of DefenseBonus from all equipped items (including upgrade level).</summary>
-    public int EquipmentDefenseBonus => ComputeEquipmentBonus((data, level) => data.GetEffectiveDefenseBonus(level));
+    /// <summary>Sum of DefenseBonus from all equipped items (including upgrade level, quality, specialization).</summary>
+    public int EquipmentDefenseBonus => ComputeEquipmentBonus((data, item) => data.GetEffectiveDefenseBonus(item.UpgradeLevel, item.Quality, item.Specialization));
 
-    /// <summary>Sum of HpBonus from all equipped items (including upgrade level).</summary>
-    public int EquipmentHpBonus => ComputeEquipmentBonus((data, level) => data.GetEffectiveHpBonus(level));
+    /// <summary>Sum of HpBonus from all equipped items (including upgrade level, quality, specialization).</summary>
+    public int EquipmentHpBonus => ComputeEquipmentBonus((data, item) => data.GetEffectiveHpBonus(item.UpgradeLevel, item.Quality, item.Specialization));
 
-    /// <summary>Base MaxHp + equipment HP bonus.</summary>
-    public int TotalMaxHp => MaxHp + EquipmentHpBonus;
+    public int EquipmentStrBonus => ComputeEquipmentBonus((data, item) => data.GetEffectiveStrBonus(item.Quality, item.Specialization));
+    public int EquipmentDexBonus => ComputeEquipmentBonus((data, item) => data.GetEffectiveDexBonus(item.Quality, item.Specialization));
+    public int EquipmentIntBonus => ComputeEquipmentBonus((data, item) => data.GetEffectiveIntBonus(item.Quality, item.Specialization));
+    public int EquipmentSenBonus => ComputeEquipmentBonus((data, item) => data.GetEffectiveSenBonus(item.Quality, item.Specialization));
+    public int EquipmentEndBonus => ComputeEquipmentBonus((data, item) => data.GetEffectiveEndBonus(item.Quality, item.Specialization));
+    public int EquipmentWilBonus => ComputeEquipmentBonus((data, item) => data.GetEffectiveWilBonus(item.Quality, item.Specialization));
 
-    /// <summary>Base Attack + equipment bonus.</summary>
-    public int TotalAttack => Attack + EquipmentAttackBonus;
+    /// <summary>6 core stats including equipment bonuses.</summary>
+    public AdventurerStats EffectiveStats => new()
+    {
+        STR = Stats.STR + EquipmentStrBonus,
+        DEX = Stats.DEX + EquipmentDexBonus,
+        INT = Stats.INT + EquipmentIntBonus,
+        SEN = Stats.SEN + EquipmentSenBonus,
+        END = Stats.END + EquipmentEndBonus,
+        WIL = Stats.WIL + EquipmentWilBonus,
+    };
 
-    /// <summary>Base Defense + equipment bonus.</summary>
-    public int TotalDefense => Defense + EquipmentDefenseBonus;
+    /// <summary>Role aptitude calculated from equipment-adjusted stats.</summary>
+    public RoleAptitude EffectiveAptitude => new(EffectiveStats);
 
-    private int ComputeEquipmentBonus(Func<EquipmentData, int, int> selector)
+    public int TotalStr => EffectiveStats.STR;
+    public int TotalDex => EffectiveStats.DEX;
+    public int TotalInt => EffectiveStats.INT;
+    public int TotalSen => EffectiveStats.SEN;
+    public int TotalEnd => EffectiveStats.END;
+    public int TotalWil => EffectiveStats.WIL;
+
+    public int TotalMaxMp => EffectiveStats.BaseMaxMp;
+    public int TotalHitBonus => EffectiveStats.HitBonus;
+    public int TotalScoutRange => EffectiveStats.ScoutRange;
+
+    /// <summary>Effective MaxHp including equipment END and HP bonuses.</summary>
+    public int TotalMaxHp => EffectiveStats.BaseMaxHp + (Level - 1) * 20 + EquipmentHpBonus;
+
+    /// <summary>Effective Attack including equipment STR and attack bonuses.</summary>
+    public int TotalAttack => EffectiveStats.MeleeAttack + (Level - 1) * 3 + EquipmentAttackBonus;
+
+    /// <summary>Effective Defense including equipment END/STR and defense bonuses.</summary>
+    public int TotalDefense => EffectiveStats.BaseDefense + (Level - 1) * 2 + EquipmentDefenseBonus;
+
+    private int ComputeEquipmentBonus(Func<EquipmentData, ItemInstance, int> selector)
     {
         int total = 0;
         foreach (var (slot, data) in _resolvedEquipment)
         {
             if (data is null) continue;
-            int upgradeLevel = Equipment.TryGetValue(slot, out var item) && item is not null
-                ? item.UpgradeLevel
-                : 0;
-            total += selector(data, upgradeLevel);
+            if (!Equipment.TryGetValue(slot, out var item) || item is null) continue;
+            total += selector(data, item);
         }
         return total;
     }
@@ -180,6 +212,8 @@ public class Player
     {
         [EquipmentSlot.Weapon] = null,
         [EquipmentSlot.Armor] = null,
+        [EquipmentSlot.Shield] = null,
+        [EquipmentSlot.Legs] = null,
         [EquipmentSlot.Accessory] = null,
     };
 
@@ -272,6 +306,11 @@ public class Player
 
         Equipment[slot] = item;
         _resolvedEquipment[slot] = def.EquipmentData;
+        SyncInventoryCarryCapacity();
+        if (CurrentHp > TotalMaxHp)
+        {
+            CurrentHp = TotalMaxHp;
+        }
 
         return previous;
     }
@@ -284,6 +323,7 @@ public class Player
         var previous = Equipment[slot];
         Equipment[slot] = null;
         _resolvedEquipment[slot] = null;
+        SyncInventoryCarryCapacity();
         if (CurrentHp > TotalMaxHp)
         {
             CurrentHp = TotalMaxHp;
@@ -310,7 +350,7 @@ public class Player
         var effect = def.ConsumableData.Effect;
         if (!effect.CanApply(this)) return false;
 
-        effect.Apply(this);
+        effect.Apply(this, item);
         item.Quantity--;
         return true;
     }

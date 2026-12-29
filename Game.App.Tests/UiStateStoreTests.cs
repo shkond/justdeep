@@ -277,4 +277,56 @@ public class UiStateStoreTests
         });
         Assert.Equal(3, notifyCount);
     }
+
+    [Fact]
+    public void Update_Phase2Step3Fields_DeduplicatesEqualAndNotifiesOnChange()
+    {
+        var store = new UiStateStore();
+        var playerId = Guid.NewGuid();
+        var player = new PlayerSnapshot(
+            playerId, "Hero", 1, 100, 100, 10, 7, 0, 50,
+            EquippedShield: "鉄の盾",
+            EquippedLegs: "韋駄天のブーツ",
+            EffectiveStats: new AdventurerStatsSnapshot(6, 7, 5, 6, 6, 5));
+
+        var baseState = UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = [player],
+            ActiveCrafterSummary = "加工担当: Hero",
+            MaterialQualitySummary = "鉄鉱石の品質内訳: 普通x3",
+        };
+        store.Update(baseState);
+
+        int notifyCount = 0;
+        store.Subscribe(_ => notifyCount++);
+        Assert.Equal(1, notifyCount);
+
+        // Identical clone must not notify
+        store.Update(baseState with
+        {
+            Players = [player with { EffectiveStats = new AdventurerStatsSnapshot(6, 7, 5, 6, 6, 5) }],
+        });
+        Assert.Equal(1, notifyCount);
+
+        // Shield change must notify
+        store.Update(baseState with { Players = [player with { EquippedShield = "[逸品]鉄の盾" }] });
+        Assert.Equal(2, notifyCount);
+
+        // Legs change must notify
+        store.Update(baseState with { Players = [player with { EquippedLegs = "[上質]韋駄天のブーツ" }] });
+        Assert.Equal(3, notifyCount);
+
+        // EffectiveStats change must notify
+        store.Update(baseState with { Players = [player with { EffectiveStats = new AdventurerStatsSnapshot(7, 7, 5, 6, 6, 5) }] });
+        Assert.Equal(4, notifyCount);
+
+        // ActiveCrafterSummary change must notify
+        store.Update(baseState with { ActiveCrafterSummary = "加工担当: Smith" });
+        Assert.Equal(5, notifyCount);
+
+        // MaterialQualitySummary change must notify
+        store.Update(baseState with { MaterialQualitySummary = "鉄鉱石の品質内訳: 逸品x1" });
+        Assert.Equal(6, notifyCount);
+    }
 }

@@ -149,7 +149,8 @@ public class InCombatMode : IGameMode
         int dropQty;
         if (isBoss)
         {
-            dropId = "iron_sword";
+            string[] bossDrops = ["iron_sword", "leather_armor", "iron_shield", "swift_boots", "artisan_charm"];
+            dropId = bossDrops[engine.Rng.Next(bossDrops.Length)];
             dropQty = 1;
         }
         else
@@ -158,9 +159,21 @@ public class InCombatMode : IGameMode
             dropQty = engine.Rng.Next(1, 3);
         }
 
-        int added = session.Party.AddLoot(dropId, dropQty, engine.ItemRegistry);
+        var dropDef = engine.ItemRegistry.Get(dropId);
+        int oreBonus = dropDef is not null
+                       && dropDef.Tags.Contains("ore")
+                       && session.Party.AliveMembers.Any(m => m.HasTrait(TraitType.OreKnowledge))
+            ? 6
+            : 0;
+        var dropQuality = Game.Core.Items.ItemQualityHelper.RollDropQuality(
+            engine.Rng,
+            session.CurrentFloor,
+            isBossOrTreasure: isBoss,
+            extraBonusShift: oreBonus);
+
+        int added = session.Party.AddLoot(dropId, dropQty, engine.ItemRegistry, dropQuality);
         bool lootOverflowed = added < dropQty;
-        string dropName = engine.ItemRegistry.Get(dropId)?.Name ?? dropId;
+        string dropName = Game.Core.Items.ItemQualityHelper.FormatItemName(dropDef?.Name ?? dropId, dropQuality);
         if (added > 0 && lootOverflowed)
         {
             session.AddToLog($"戦利品を獲得: {dropName} x{added}（一部持ちきれず）");

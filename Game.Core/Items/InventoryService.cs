@@ -59,12 +59,18 @@ public static class InventoryService
             .Sum(e => e.Quantity);
 
     /// <summary>
-    /// Add items to a container. Merges into existing stacks where possible,
+    /// Add items to a container. Merges into existing stacks where possible
+    /// (matching upgrade level 0, quality, and specialization),
     /// respecting <see cref="ItemDefinition.MaxStack"/>.
     /// Returns <see cref="TransferResult.Fail"/> if weight would be exceeded.
     /// </summary>
     public static TransferResult AddItem(
-        InventoryContainer container, string definitionId, int quantity, ItemRegistry registry)
+        InventoryContainer container,
+        string definitionId,
+        int quantity,
+        ItemRegistry registry,
+        ItemQuality quality = ItemQuality.Normal,
+        CraftingSpecialization specialization = CraftingSpecialization.None)
     {
         if (quantity <= 0)
             return TransferResult.Fail("Quantity must be positive.");
@@ -76,14 +82,18 @@ public static class InventoryService
         if (!CanAdd(container, definitionId, quantity, registry))
             return TransferResult.Fail("Weight limit exceeded.");
 
+        var normalizedQuality = ItemQualityHelper.Normalize(quality);
+        var normalizedSpec = ItemQualityHelper.Normalize(specialization);
         int remaining = quantity;
 
-        // Try to fill existing base-level stacks first
+        // Try to fill existing matching base-level stacks first
         foreach (var entry in container.Entries)
         {
             if (remaining <= 0) break;
             if (entry.DefinitionId != definitionId) continue;
             if (entry.Item.UpgradeLevel != 0) continue;
+            if (entry.Item.Quality != normalizedQuality) continue;
+            if (entry.Item.Specialization != normalizedSpec) continue;
 
             int space = def.MaxStack - entry.Quantity;
             if (space <= 0) continue;
@@ -97,7 +107,8 @@ public static class InventoryService
         while (remaining > 0)
         {
             int stackSize = Math.Min(def.MaxStack, remaining);
-            container.Entries.Add(InventoryEntry.Of(definitionId, stackSize));
+            container.Entries.Add(new InventoryEntry(
+                new ItemInstance(definitionId, stackSize, 0, normalizedQuality, normalizedSpec)));
             remaining -= stackSize;
         }
 
@@ -105,7 +116,7 @@ public static class InventoryService
     }
 
     /// <summary>
-    /// Add an <see cref="ItemInstance"/> to a container while preserving its UpgradeLevel.
+    /// Add an <see cref="ItemInstance"/> to a container while preserving its UpgradeLevel, Quality, and Specialization.
     /// </summary>
     public static TransferResult AddInstance(
         InventoryContainer container, ItemInstance instance, ItemRegistry registry)
@@ -122,35 +133,47 @@ public static class InventoryService
 
         if (instance.UpgradeLevel == 0 && def.MaxStack > 1)
         {
-            return AddItem(container, instance.DefinitionId, instance.Quantity, registry);
+            return AddItem(container, instance.DefinitionId, instance.Quantity, registry, instance.Quality, instance.Specialization);
         }
 
         for (int i = 0; i < instance.Quantity; i++)
         {
             container.Entries.Add(new InventoryEntry(
-                new ItemInstance(instance.DefinitionId, 1, instance.UpgradeLevel)));
+                new ItemInstance(instance.DefinitionId, 1, instance.UpgradeLevel, instance.Quality, instance.Specialization)));
         }
 
         return TransferResult.Ok();
     }
 
     /// <summary>
-    /// Remove and return a single item instance (preferring highest UpgradeLevel).
+    /// Remove and return a single item instance (preferring highest UpgradeLevel, then Quality, then specialized).
     /// </summary>
     public static bool TryTakeOneInstance(
         InventoryContainer container, string definitionId, out ItemInstance? taken)
     {
         int bestIndex = -1;
         int bestUpgrade = int.MinValue;
+        int bestQuality = int.MinValue;
+        int bestSpecRank = -1;
 
         for (int i = 0; i < container.Entries.Count; i++)
         {
             var entry = container.Entries[i];
             if (entry.DefinitionId != definitionId || entry.Quantity <= 0) continue;
 
-            if (entry.Item.UpgradeLevel > bestUpgrade)
+            int upgrade = entry.Item.UpgradeLevel;
+            int quality = (int)ItemQualityHelper.Normalize(entry.Item.Quality);
+            int specRank = entry.Item.Specialization != CraftingSpecialization.None ? 1 : 0;
+
+            bool isBetter = upgrade > bestUpgrade
+                            || (upgrade == bestUpgrade && quality > bestQuality)
+                            || (upgrade == bestUpgrade && quality == bestQuality && specRank > bestSpecRank);
+
+            if (isBetter)
             {
-                bestUpgrade = entry.Item.UpgradeLevel;
+                bestUpgrade = upgrade;
+                bestQuality = quality;
+                bestSpecRank = specRank;
                 bestIndex = i;
             }
         }
@@ -162,7 +185,12 @@ public static class InventoryService
         }
 
         var selected = container.Entries[bestIndex];
-        taken = new ItemInstance(selected.DefinitionId, 1, selected.Item.UpgradeLevel);
+        taken = new ItemInstance(
+            selected.DefinitionId,
+            1,
+            selected.Item.UpgradeLevel,
+            selected.Item.Quality,
+            selected.Item.Specialization);
         selected.Quantity -= 1;
         if (selected.Quantity <= 0)
         {
@@ -212,13 +240,77 @@ public static class InventoryService
         return TransferResult.Ok();
     }
 
+    /// <summary>
+    /// Remove items while selecting highest- or lowest-quality stacks first and returning
+    /// the quality of every single consumed unit. Leaves the container unchanged if short.
+    /// </summary>
+    public static bool TryRemoveItemsWithQuality(
+        InventoryContainer container,
+        string definitionId,
+        int quantity,
+        bool preferHighQuality,
+        out List<ItemQuality> consumedQualities)
+    {
+        consumedQualities = [];
+        if (quantity <= 0)
+            return false;
+
+        int available = CountItem(container, definitionId);
+        if (available < quantity)
+            return false;
+
+        var candidateEntries = container.Entries
+            .Select((entry, index) => (Entry: entry, Index: index))
+            .Where(x => x.Entry.DefinitionId == definitionId && x.Entry.Quantity > 0);
+
+        var ordered = preferHighQuality
+            ? candidateEntries
+                .OrderByDescending(x => (int)ItemQualityHelper.Normalize(x.Entry.Item.Quality))
+                .ThenByDescending(x => x.Index)
+                .ToList()
+            : candidateEntries
+                .OrderBy(x => (int)ItemQualityHelper.Normalize(x.Entry.Item.Quality))
+                .ThenByDescending(x => x.Index)
+                .ToList();
+
+        int remaining = quantity;
+        var indicesToRemove = new List<int>();
+
+        foreach (var (entry, index) in ordered)
+        {
+            if (remaining <= 0) break;
+
+            int take = Math.Min(entry.Quantity, remaining);
+            var quality = ItemQualityHelper.Normalize(entry.Item.Quality);
+            for (int q = 0; q < take; q++)
+            {
+                consumedQualities.Add(quality);
+            }
+
+            entry.Quantity -= take;
+            remaining -= take;
+
+            if (entry.Quantity <= 0)
+            {
+                indicesToRemove.Add(index);
+            }
+        }
+
+        foreach (var index in indicesToRemove.OrderByDescending(i => i))
+        {
+            container.Entries.RemoveAt(index);
+        }
+
+        return true;
+    }
+
     // ══════════════════════════════════════════════
     //  Move (container-to-container)
     // ══════════════════════════════════════════════
 
     /// <summary>
-    /// Move items between containers. Atomic — if adding to the
-    /// destination fails, the source is left unchanged.
+    /// Move items between containers while preserving UpgradeLevel, Quality, and Specialization.
+    /// Atomic — if adding to the destination fails, the source is restored unchanged.
     /// </summary>
     public static TransferResult MoveItem(
         InventoryContainer source,
@@ -242,19 +334,73 @@ public static class InventoryService
         if (!CanAdd(destination, definitionId, quantity, registry))
             return TransferResult.Fail("Destination weight limit exceeded.");
 
-        // Perform the transfer (remove then add)
-        var removeResult = RemoveItem(source, definitionId, quantity);
-        if (!removeResult.Success)
-            return removeResult;
-
-        var addResult = AddItem(destination, definitionId, quantity, registry);
-        if (!addResult.Success)
+        // Extract slices from the tail so metadata (UpgradeLevel/Quality/Specialization) is preserved
+        var extractedSlices = new List<ItemInstance>();
+        int remaining = quantity;
+        for (int i = source.Entries.Count - 1; i >= 0 && remaining > 0; i--)
         {
-            // Rollback: put items back into source
-            AddItem(source, definitionId, quantity, registry);
-            return addResult;
+            var entry = source.Entries[i];
+            if (entry.DefinitionId != definitionId || entry.Quantity <= 0) continue;
+
+            int toMove = Math.Min(entry.Quantity, remaining);
+            extractedSlices.Add(new ItemInstance(
+                entry.DefinitionId,
+                toMove,
+                entry.Item.UpgradeLevel,
+                entry.Item.Quality,
+                entry.Item.Specialization));
+            entry.Quantity -= toMove;
+            remaining -= toMove;
+
+            if (entry.Quantity <= 0)
+            {
+                source.Entries.RemoveAt(i);
+            }
+        }
+
+        var addedSlices = new List<ItemInstance>();
+        foreach (var slice in extractedSlices)
+        {
+            var addResult = AddInstance(destination, slice, registry);
+            if (!addResult.Success)
+            {
+                // Rollback destination slices that already succeeded
+                foreach (var added in addedSlices)
+                {
+                    RemoveMatchingSlice(destination, added);
+                }
+
+                // Rollback source slices
+                foreach (var restore in extractedSlices)
+                {
+                    AddInstance(source, restore, registry);
+                }
+
+                return addResult;
+            }
+
+            addedSlices.Add(slice);
         }
 
         return TransferResult.Ok();
+    }
+
+    private static void RemoveMatchingSlice(InventoryContainer container, ItemInstance slice)
+    {
+        int remaining = slice.Quantity;
+        for (int i = container.Entries.Count - 1; i >= 0 && remaining > 0; i--)
+        {
+            var entry = container.Entries[i];
+            if (!entry.Item.CanStackWith(slice)) continue;
+
+            int toRemove = Math.Min(entry.Quantity, remaining);
+            entry.Quantity -= toRemove;
+            remaining -= toRemove;
+
+            if (entry.Quantity <= 0)
+            {
+                container.Entries.RemoveAt(i);
+            }
+        }
     }
 }

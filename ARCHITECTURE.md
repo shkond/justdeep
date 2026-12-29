@@ -44,12 +44,13 @@
 
 #### コアモデル / 進行
 - **Player.cs**: 冒険者キャラクター
-  - 基本ステータス（HP、攻撃力、防御力、レベル、経験値、ゴールド、所持重量）
-  - 装備スロット（`Weapon`, `Armor`, `Accessory`）と強化段階込みの補正計算（`TotalAttack`, `TotalDefense`, `TotalMaxHp`）
+  - 6基礎能力値（`AdventurerStats`: STR/DEX/INT/SEN/END/WIL）、役職適性（`RoleAptitude`）、特性（`Traits`）、熟練度（`ProficiencyRecord`）
+  - 装備スロット5枠（`Weapon`, `Armor`, `Shield`, `Legs`, `Accessory`）
+  - 品質・強化段階・特化・6能力値ボーナス込みの実効能力値計算（`EffectiveStats`, `EffectiveAptitude`, `TotalStr`..`TotalWil`, `TotalMaxHp`, `TotalMaxMp`, `TotalAttack`, `TotalDefense`, `CarryCapacity`, `TotalHitBonus`, `TotalScoutRange`）
   - 消費アイテム使用・装備変更API（`UseItem`, `Equip`, `Unequip`）
 - **Party.cs**: 遠征パーティ集約（最大4名、最小1名）
   - パーティ全体の状態集約（`IsAlive`, `ShouldRetreat`, `IsFullyHealed`, `NeedsRecovery`, `TotalGold`）
-  - ゴールド消費（`SpendGold`）と編成操作（`AddMember`, `RemoveMember`, `SwapMember`）
+  - ゴールド消費（`SpendGold`）と編成操作（`AddMember`, `RemoveMember`, `SwapMember`）、品質付き戦利品付与（`AddLoot`）
 - **Enemy.cs**: 敵キャラクター（スライム、ゴブリン、オーク、ドラゴン）
 - **GameSession.cs**: セーブ対象の純粋なドメイン状態
   - `Party`, `ReserveMembers`, `CurrentFloor`, `RoomsExplored`, `CurrentEnemy`, `GameLog`
@@ -58,44 +59,45 @@
   - 探索・戦闘・ショップ・帰還・拠点の各モード管理
   - アイテム使用/装備変更（`UsePotion`, `UseConsumable`, `EquipItem`, `UnequipItem`）
   - ショップ操作（`BuyShopItem`, `LeaveShop`）
-  - 拠点準備（`CraftItem`, `EnhanceEquippedItem`, `EnhanceStashEquipment`, `HireMember`, `AddToParty`, `RemoveFromParty`, `SwapPartyMember`, `UpgradeFacility`, `SetAutoRelaunchInBase`, `LaunchExpedition`）
+  - 拠点準備（`CraftItem` / `TryCraftItem`（加工方針・担当者能力・素材品質対応）, `GetActiveBaseCrafter`, `EnhanceEquippedItem`, `EnhanceStashEquipment`, `HireMember`, `AssignRole`, `AddToParty`, `RemoveFromParty`, `SwapPartyMember`, `UpgradeFacility`, `SetAutoRelaunchInBase`, `LaunchExpedition`）
 - **GameEnums.cs**: 列挙型定義（`GameState`, `DungeonRoom`, `CombatResult`）
 - **XoshiroRng.cs**: スナップショット可能な決定的乱数生成器（xoshiro128**）
 
 #### サブシステム
-- **Items/**: `ItemRegistry`, `ItemDefinition`, `ItemInstance`（`UpgradeLevel` 対応）, `EquipmentData`, `ConsumableData`, `HealEffect`, `MaterialData`, `InventoryContainer`, `InventoryService`
+- **Adventurers/**: `AdventurerStats`, `AdventurerStatsFactory`, `AdventurerRole`, `RoleAptitude`, `TraitType`, `ITrait`, `TraitFactory`, `Traits/*`（11種）, `ProficiencyKind`, `ProficiencyRecord`
+- **Items/**: `ItemRegistry`（デフォルト7種: 既存3種＋革の鎧・鉄の盾・韋駄天のブーツ・職人の護符）, `ItemDefinition`, `ItemInstance`（`UpgradeLevel`, `Quality`, `Specialization` 対応）, `ItemQuality` / `CraftingSpecialization` / `ItemQualityHelper`, `EquipmentSlot`（5スロット）, `EquipmentData`（6能力値・品質・特化補正）, `ConsumableData`, `HealEffect`（品質・濃縮特化対応）, `MaterialData`, `InventoryContainer`, `InventoryService`（品質別スタック・移送・消費対応）
 - **Shop/**: `ShopStockItem`（ショップ部屋の商品・価格・在庫）
-- **Crafting/**: `CraftingRecipe`, `CraftingIngredient`, `CraftingRegistry`（鉄の剣の鍛造・回復ポーション調合）
+- **Crafting/**: `CraftingRecipe`, `CraftingIngredient`, `CraftingRegistry`（デフォルト6レシピ）, `CraftingPolicy` / `CraftingPolicyHelper`（`Standard` / `Careful` / `Hasty` / `Specialized`）, `CraftingCalculator` / `CraftingOutcome`
 - **Base/**: `FacilityType`（`Infirmary`, `ScoutGuild`, `Armory`）, `BaseFacilities`（レベル・強化コスト・永続ボーナス）
-- **States/**: `IGameMode`, `InDungeonMode`, `InCombatMode`, `ShoppingMode`, `ReturningMode`, `InBaseMode`, `IGameComponent`
-- **Save/**: `GameSaveData`, `SessionStateData`, `PlayerData`（`EquippedItems` 対応）, `ModeStateData`（`ShoppingModeData` を含むポリモーフィックDTO）
+- **States/**: `IGameMode`, `InDungeonMode`（宝箱品質抽選・5種装備ドロップ）, `InCombatMode`（敵/ボス品質抽選・5種装備ドロップ）, `ShoppingMode`, `ReturningMode`, `InBaseMode`, `IGameComponent`
+- **Save/**: `GameSaveData`, `SessionStateData`（`InventoryEntryData` に `Quality`/`Specialization` 対応）, `PlayerData`（`EquippedItemData` に5スロット・`Quality`/`Specialization` 対応、レガシー互換）, `ModeStateData`（`ShoppingModeData` を含むポリモーフィックDTO）
 
 ### Game.App（UI層）
 Avalonia UIを使用したプレゼンテーション層。
 
 #### 状態管理
-- **UiState.cs**: UI向け immutable record 群（`UiState`, `PlayerSnapshot`, `InventoryItemSnapshot`, `ShopItemSnapshot`, `CraftingRecipeSnapshot`, `FacilitySnapshot`）
+- **UiState.cs**: UI向け immutable record 群（`UiState`（`ActiveCrafterSummary`/`MaterialQualitySummary` 対応）, `PlayerSnapshot`（5スロット・`EffectiveStats` 対応）, `InventoryItemSnapshot`（品質/特化対応）, `ShopItemSnapshot`, `CraftingRecipeSnapshot`（方針別コスト再計算対応）, `FacilitySnapshot`）
 - **IUiStateStore.cs / UiStateStore.cs**: 単一状態ストア（record equality で差分検知・通知）
-- **IGameCommands.cs**: パネルから `MainWindowViewModel` へのコマンド境界
+- **IGameCommands.cs**: パネルから `MainWindowViewModel` へのコマンド境界（`CraftItem(recipeId, policy)` 対応）
 
 #### ViewModels
 - **MainWindowViewModel.cs**: メインウィンドウのビューモデル
   - `GameEngine` を Tick し、`SyncUiState()` で `UiStateStore` を更新
-  - `IGameCommands` 実装（ゲーム開始、ポーション使用、装備変更、ショップ購入/離脱、加工/強化、雇用/編成、施設強化、自動再遠征切替、再遠征開始）
+  - `IGameCommands` 実装（ゲーム開始、ポーション使用、装備変更、ショップ購入/離脱、方針指定加工/強化、雇用/役職任命/編成、施設強化、自動再遠征切替、再遠征開始）
 - **UiShellViewModel.cs**: パネルレイアウト管理（Nav / Workspace / Bottom 3ゾーン）
 
 #### Panels
 - **PanelViewModelBase.cs**: パネル VM 基底クラス（`UiStateStore` 購読・自動破棄）
-- **6 パネル VM**: `MainMenu`, `PlayerInfo`, `Combat`, `Shop`, `Base`, `GameLog`
-  - Nav: `PlayerInfo`
-  - Workspace: `MainMenu`, `Combat`, `Shop`, `Base`
+- **8 パネル VM**: `MainMenu`, `PlayerInfo`, `Automation`, `Expedition`, `Combat`, `Shop`, `Base`, `GameLog`
+  - Nav: `PlayerInfo`, `Automation`
+  - Workspace: `MainMenu`, `Expedition`, `Combat`, `Shop`, `Base`
   - Bottom: `GameLog`
   - 各パネルは `OnStateChanged(UiState)` で可視性・表示内容・操作可否を更新
 
 #### Views
 - **MainWindow.axaml / UiShellView.axaml**: 3ゾーンレイアウトのシェル
 - **ShopPanel.axaml**: ショップ商品一覧・購入・離脱 UI（コンパイル済みバインディング `x:DataType` 対応）
-- **BasePanel.axaml**: 回復状況・ポーション使用・装備変更・アイテム加工/強化・雇用/編成・施設強化 UI
+- **BasePanel.axaml**: 回復状況・ポーション使用・5スロット装備変更・加工担当者/素材品質内訳/加工方針選択付きアイテム加工・強化・雇用/役職任命/編成・施設強化 UI
 
 ## データフロー
 

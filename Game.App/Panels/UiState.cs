@@ -63,7 +63,10 @@ public record PlayerSnapshot(
     IReadOnlyList<TraitSnapshot>? Traits = null,
     string TraitsSummary = "",
     IReadOnlyList<ProficiencySnapshot>? Proficiencies = null,
-    string ProficienciesSummary = ""
+    string ProficienciesSummary = "",
+    string? EquippedShield = null,
+    string? EquippedLegs = null,
+    AdventurerStatsSnapshot? EffectiveStats = null
 )
 {
     public virtual bool Equals(PlayerSnapshot? other)
@@ -82,9 +85,12 @@ public record PlayerSnapshot(
                && Gold == other.Gold
                && EquippedWeapon == other.EquippedWeapon
                && EquippedArmor == other.EquippedArmor
+               && EquippedShield == other.EquippedShield
+               && EquippedLegs == other.EquippedLegs
                && EquippedAccessory == other.EquippedAccessory
                && WeaponUpgradeLevel == other.WeaponUpgradeLevel
                && EqualityComparer<AdventurerStatsSnapshot?>.Default.Equals(Stats, other.Stats)
+               && EqualityComparer<AdventurerStatsSnapshot?>.Default.Equals(EffectiveStats, other.EffectiveStats)
                && CarryCapacity.Equals(other.CarryCapacity)
                && AssignedRole == other.AssignedRole
                && AssignedRoleName == other.AssignedRoleName
@@ -111,9 +117,12 @@ public record PlayerSnapshot(
         hash.Add(Gold);
         hash.Add(EquippedWeapon);
         hash.Add(EquippedArmor);
+        hash.Add(EquippedShield);
+        hash.Add(EquippedLegs);
         hash.Add(EquippedAccessory);
         hash.Add(WeaponUpgradeLevel);
         hash.Add(Stats);
+        hash.Add(EffectiveStats);
         hash.Add(CarryCapacity);
         hash.Add(AssignedRole);
         hash.Add(AssignedRoleName);
@@ -164,7 +173,9 @@ public record InventoryItemSnapshot(
     ItemCategory Category,
     int Quantity,
     int UpgradeLevel = 0,
-    EquipmentSlot? Slot = null
+    EquipmentSlot? Slot = null,
+    ItemQuality Quality = ItemQuality.Normal,
+    CraftingSpecialization Specialization = CraftingSpecialization.None
 );
 
 public record ShopItemSnapshot(
@@ -181,7 +192,10 @@ public record CraftingRecipeSnapshot(
     string Name,
     string OutputName,
     string CostSummary,
-    bool CanCraft
+    bool CanCraft,
+    int BaseGoldCost = 0,
+    string IngredientsSummary = "",
+    bool HasIngredients = true
 );
 
 public record FacilitySnapshot(
@@ -236,7 +250,10 @@ public record UiState(
     bool AutoReturnEnabled = true,
     bool AutoReexpeditionEnabled = true,
     // Save state
-    bool HasSaveData = false
+    bool HasSaveData = false,
+    // Crafting UI summaries
+    string ActiveCrafterSummary = "",
+    string MaterialQualitySummary = ""
 )
 {
     /// <summary>Sensible default state for MainMenu before game start.</summary>
@@ -290,6 +307,8 @@ public record UiState(
                && AutoReturnEnabled == other.AutoReturnEnabled
                && AutoReexpeditionEnabled == other.AutoReexpeditionEnabled
                && HasSaveData == other.HasSaveData
+               && ActiveCrafterSummary == other.ActiveCrafterSummary
+               && MaterialQualitySummary == other.MaterialQualitySummary
                && Players.SequenceEqual(other.Players)
                && GameLog.SequenceEqual(other.GameLog)
                && NullableSequenceEqual(ReservePlayers, other.ReservePlayers)
@@ -326,6 +345,8 @@ public record UiState(
         hash.Add(AutoReturnEnabled);
         hash.Add(AutoReexpeditionEnabled);
         hash.Add(HasSaveData);
+        hash.Add(ActiveCrafterSummary);
+        hash.Add(MaterialQualitySummary);
 
         foreach (var player in Players)
         {

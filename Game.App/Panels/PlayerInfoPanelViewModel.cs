@@ -47,9 +47,9 @@ public partial class PlayerInfoPanelViewModel : PanelViewModelBase
                             $"経験値: {player.Experience}/{player.Level * 100}\n" +
                             $"ゴールド: {player.Gold}";
 
-                if (player.Stats is not null)
+                var s = player.EffectiveStats ?? player.Stats;
+                if (s is not null)
                 {
-                    var s = player.Stats;
                     stats += $"\nSTR:{s.STR} DEX:{s.DEX} INT:{s.INT}";
                     stats += $"\nSEN:{s.SEN} END:{s.END} WIL:{s.WIL}";
                 }
@@ -76,6 +76,18 @@ public partial class PlayerInfoPanelViewModel : PanelViewModelBase
                 if (player.EquippedArmor is not null)
                 {
                     stats += $"\n防具: {player.EquippedArmor}";
+                }
+                if (player.EquippedShield is not null)
+                {
+                    stats += $"\n盾: {player.EquippedShield}";
+                }
+                if (player.EquippedLegs is not null)
+                {
+                    stats += $"\n足: {player.EquippedLegs}";
+                }
+                if (player.EquippedAccessory is not null)
+                {
+                    stats += $"\n装飾品: {player.EquippedAccessory}";
                 }
 
                 return stats;

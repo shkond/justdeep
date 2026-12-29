@@ -61,6 +61,18 @@
                     <TextBlock Text="{Binding EquippedArmorText}" VerticalAlignment="Center" FontSize="12"/>
                     <Button Content="外す" Command="{Binding UnequipArmorCommand}" IsEnabled="{Binding CanUnequipArmor}" FontSize="11"/>
                 </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding EquippedShieldText}" VerticalAlignment="Center" FontSize="12"/>
+                    <Button Content="外す" Command="{Binding UnequipShieldCommand}" IsEnabled="{Binding CanUnequipShield}" FontSize="11"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding EquippedLegsText}" VerticalAlignment="Center" FontSize="12"/>
+                    <Button Content="外す" Command="{Binding UnequipLegsCommand}" IsEnabled="{Binding CanUnequipLegs}" FontSize="11"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding EquippedAccessoryText}" VerticalAlignment="Center" FontSize="12"/>
+                    <Button Content="外す" Command="{Binding UnequipAccessoryCommand}" IsEnabled="{Binding CanUnequipAccessory}" FontSize="11"/>
+                </StackPanel>
                 <ItemsControl ItemsSource="{Binding EquippableItems}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="panels:EquipmentItemRowViewModel">
@@ -78,6 +90,22 @@
         <Border BorderBrush="#FFE0B2" BorderThickness="1" Padding="8">
             <StackPanel Spacing="6">
                 <TextBlock Text="アイテム加工" FontSize="14" FontWeight="Bold"/>
+                <TextBlock Text="{Binding ActiveCrafterSummary}" FontSize="11" Foreground="#4E342E" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding MaterialQualitySummary}" FontSize="11" Foreground="#5D4037" TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="加工方針:" VerticalAlignment="Center" FontSize="12"/>
+                    <ComboBox ItemsSource="{Binding CraftingPolicyOptions}"
+                              SelectedItem="{Binding SelectedCraftingPolicyOption, Mode=TwoWay}"
+                              MinWidth="120"
+                              FontSize="11">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="panels:CraftingPolicyOptionViewModel">
+                                <TextBlock Text="{Binding Label}" FontSize="11"/>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </StackPanel>
+                <TextBlock Text="{Binding SelectedCraftingPolicyDescription}" FontSize="11" Foreground="#666666" TextWrapping="Wrap"/>
                 <ItemsControl ItemsSource="{Binding Recipes}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="panels:CraftingRecipeRowViewModel">

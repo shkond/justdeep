@@ -56,9 +56,11 @@ public static class UiStateProjection
                 var outputDef = registry.Get(recipe.OutputDefinitionId);
                 var hasIngredients = recipe.Ingredients.All(
                     ing => engine.GetAvailableBaseItemCount(ing.DefinitionId) >= ing.Quantity);
-                var costParts = recipe.Ingredients
+                var ingredientParts = recipe.Ingredients
                     .Select(ing => $"{registry.Get(ing.DefinitionId)?.Name ?? ing.DefinitionId}x{ing.Quantity}")
                     .ToList();
+                var ingredientsSummary = string.Join(", ", ingredientParts);
+                var costParts = new List<string>(ingredientParts);
                 if (recipe.GoldCost > 0)
                 {
                     costParts.Add($"{recipe.GoldCost}G");
@@ -69,9 +71,19 @@ public static class UiStateProjection
                     Name: recipe.Name,
                     OutputName: $"{outputDef?.Name ?? recipe.OutputDefinitionId}x{recipe.OutputQuantity}",
                     CostSummary: string.Join(", ", costParts),
-                    CanCraft: hasIngredients && totalGold >= recipe.GoldCost);
+                    CanCraft: hasIngredients && totalGold >= recipe.GoldCost,
+                    BaseGoldCost: recipe.GoldCost,
+                    IngredientsSummary: ingredientsSummary,
+                    HasIngredients: hasIngredients);
             })
             .ToArray();
+
+        var activeCrafter = engine.GetActiveBaseCrafter();
+        var activeCrafterSummary = activeCrafter is null
+            ? "加工担当: なし"
+            : $"加工担当: {activeCrafter.Name} (役職:{RoleAptitude.GetDisplayName(activeCrafter.AssignedRole)} / 適性:{activeCrafter.EffectiveAptitude.GetScore(AdventurerRole.Crafter)} / 加工Lv.{activeCrafter.Proficiency.GetLevel(ProficiencyKind.ItemCrafting)}{(activeCrafter.HasTrait(TraitType.Meticulous) ? " / 丁寧" : "")})";
+
+        var materialQualitySummary = FormatMaterialQualitySummary(s, BaseFacilities.UpgradeMaterialId, "鉄鉱石");
 
         var ironOreCount = engine.GetAvailableBaseItemCount(BaseFacilities.UpgradeMaterialId);
         var potionCount = engine.GetAvailableBaseItemCount("healing_potion");
@@ -135,7 +147,9 @@ public static class UiStateProjection
             RetreatHpThreshold: engine.Automation.RetreatHpThreshold,
             AutoReturnEnabled: engine.Automation.AutoReturnEnabled,
             AutoReexpeditionEnabled: engine.Automation.AutoReexpeditionEnabled,
-            HasSaveData: hasSaveData
+            HasSaveData: hasSaveData,
+            ActiveCrafterSummary: activeCrafterSummary,
+            MaterialQualitySummary: materialQualitySummary
         );
     }
 
@@ -143,9 +157,11 @@ public static class UiStateProjection
     {
         var weaponItem = p.Equipment[EquipmentSlot.Weapon];
         var armorItem = p.Equipment[EquipmentSlot.Armor];
+        var shieldItem = p.Equipment[EquipmentSlot.Shield];
+        var legsItem = p.Equipment[EquipmentSlot.Legs];
         var accessoryItem = p.Equipment[EquipmentSlot.Accessory];
 
-        var rankedRoles = p.Aptitude.Ranked()
+        var rankedRoles = p.EffectiveAptitude.Ranked()
             .Select(r => new RoleAptitudeSnapshot(r.Role, RoleAptitude.GetDisplayName(r.Role), r.Score))
             .ToArray();
         var topSummary = string.Join(" / ", rankedRoles.Take(3).Select(r => $"{r.DisplayName}({r.Score})"));
@@ -184,6 +200,7 @@ public static class UiStateProjection
             " / ",
             proficiencies.Select(pr => $"{pr.DisplayName} Lv.{pr.Level}({pr.Xp}/{pr.XpPerLevel})"));
 
+        var effective = p.EffectiveStats;
         return new PlayerSnapshot(
             PlayerId: p.Id,
             Name: p.Name,
@@ -213,32 +230,40 @@ public static class UiStateProjection
             Traits: traits,
             TraitsSummary: traitsSummary,
             Proficiencies: proficiencies,
-            ProficienciesSummary: proficienciesSummary);
+            ProficienciesSummary: proficienciesSummary,
+            EquippedShield: FormatEquippedName(shieldItem, registry),
+            EquippedLegs: FormatEquippedName(legsItem, registry),
+            EffectiveStats: new AdventurerStatsSnapshot(
+                effective.STR,
+                effective.DEX,
+                effective.INT,
+                effective.SEN,
+                effective.END,
+                effective.WIL));
     }
 
     private static string? FormatEquippedName(ItemInstance? item, ItemRegistry registry)
     {
         if (item is null) return null;
         var name = registry.Get(item.DefinitionId)?.Name ?? item.DefinitionId;
-        return item.UpgradeLevel > 0 ? $"{name} +{item.UpgradeLevel}" : name;
+        return ItemQualityHelper.FormatItemName(name, item);
     }
 
     private static InventoryItemSnapshot[] ProjectAvailableItems(GameSession session, ItemRegistry registry)
     {
-        var totals = new Dictionary<string, int>(StringComparer.Ordinal);
-        var maxUpgrades = new Dictionary<string, int>(StringComparer.Ordinal);
+        var totals = new Dictionary<(string DefinitionId, int UpgradeLevel, ItemQuality Quality, CraftingSpecialization Spec), int>();
 
         void Collect(InventoryContainer container)
         {
             foreach (var entry in container.Entries)
             {
                 if (entry.Quantity <= 0) continue;
-                totals[entry.DefinitionId] = totals.GetValueOrDefault(entry.DefinitionId) + entry.Quantity;
-                var prevMax = maxUpgrades.GetValueOrDefault(entry.DefinitionId, -1);
-                if (entry.Item.UpgradeLevel > prevMax)
-                {
-                    maxUpgrades[entry.DefinitionId] = entry.Item.UpgradeLevel;
-                }
+                var key = (
+                    entry.DefinitionId,
+                    entry.Item.UpgradeLevel,
+                    ItemQualityHelper.Normalize(entry.Item.Quality),
+                    ItemQualityHelper.Normalize(entry.Item.Specialization));
+                totals[key] = totals.GetValueOrDefault(key) + entry.Quantity;
             }
         }
 
@@ -249,33 +274,80 @@ public static class UiStateProjection
         }
 
         return totals
-            .OrderBy(kv => registry.Get(kv.Key)?.Category ?? ItemCategory.Material)
-            .ThenBy(kv => kv.Key, StringComparer.Ordinal)
+            .OrderBy(kv => registry.Get(kv.Key.DefinitionId)?.Category ?? ItemCategory.Material)
+            .ThenBy(kv => kv.Key.DefinitionId, StringComparer.Ordinal)
+            .ThenByDescending(kv => kv.Key.UpgradeLevel)
+            .ThenByDescending(kv => (int)kv.Key.Quality)
+            .ThenByDescending(kv => (int)kv.Key.Spec)
             .Select(kv =>
             {
-                var def = registry.Get(kv.Key);
+                var def = registry.Get(kv.Key.DefinitionId);
                 return new InventoryItemSnapshot(
-                    DefinitionId: kv.Key,
-                    Name: def?.Name ?? kv.Key,
+                    DefinitionId: kv.Key.DefinitionId,
+                    Name: def?.Name ?? kv.Key.DefinitionId,
                     Category: def?.Category ?? ItemCategory.Material,
                     Quantity: kv.Value,
-                    UpgradeLevel: Math.Max(0, maxUpgrades.GetValueOrDefault(kv.Key, 0)),
-                    Slot: def?.EquipmentData?.Slot);
+                    UpgradeLevel: Math.Max(0, kv.Key.UpgradeLevel),
+                    Slot: def?.EquipmentData?.Slot,
+                    Quality: kv.Key.Quality,
+                    Specialization: kv.Key.Spec);
             })
             .ToArray();
+    }
+
+    private static string FormatMaterialQualitySummary(GameSession session, string definitionId, string displayName)
+    {
+        var counts = new Dictionary<ItemQuality, int>();
+        void Collect(InventoryContainer container)
+        {
+            foreach (var entry in container.Entries)
+            {
+                if (entry.DefinitionId != definitionId || entry.Quantity <= 0) continue;
+                var q = ItemQualityHelper.Normalize(entry.Item.Quality);
+                counts[q] = counts.GetValueOrDefault(q) + entry.Quantity;
+            }
+        }
+
+        Collect(session.GetSharedInventory(InventoryKind.Stash));
+        foreach (var member in session.Party.Members)
+        {
+            Collect(member.PersonalInventory);
+        }
+
+        if (counts.Count == 0)
+        {
+            return $"{displayName}の品質内訳: なし";
+        }
+
+        var parts = counts
+            .OrderByDescending(kv => (int)kv.Key)
+            .Select(kv => $"{ItemQualityHelper.GetDisplayName(kv.Key)}x{kv.Value}");
+        return $"{displayName}の品質内訳: {string.Join(" / ", parts)}";
     }
 
     private static string FormatEntriesSummary(IEnumerable<InventoryEntry> entries, ItemRegistry registry)
     {
         var grouped = entries
+            .Where(e => e.Quantity > 0)
             .GroupBy(e => e.DefinitionId)
-            .Select(g => (DefinitionId: g.Key, Quantity: g.Sum(x => x.Quantity)))
-            .Where(x => x.Quantity > 0)
+            .Select(g =>
+            {
+                var totalQty = g.Sum(x => x.Quantity);
+                var baseName = registry.Get(g.Key)?.Name ?? g.Key;
+                var hasNonNormal = g.Any(x => ItemQualityHelper.Normalize(x.Item.Quality) != ItemQuality.Normal);
+                if (!hasNonNormal)
+                {
+                    return $"{baseName} x{totalQty}";
+                }
+
+                var breakdown = string.Join("/", g
+                    .GroupBy(x => ItemQualityHelper.Normalize(x.Item.Quality))
+                    .OrderByDescending(qg => (int)qg.Key)
+                    .Select(qg => $"{ItemQualityHelper.GetDisplayName(qg.Key)}x{qg.Sum(x => x.Quantity)}"));
+                return $"{baseName} x{totalQty} ({breakdown})";
+            })
             .ToList();
 
-        if (grouped.Count == 0) return "";
-
-        return string.Join("、", grouped.Select(x =>
-            $"{registry.Get(x.DefinitionId)?.Name ?? x.DefinitionId} x{x.Quantity}"));
+        return grouped.Count == 0 ? "" : string.Join("、", grouped);
     }
 }

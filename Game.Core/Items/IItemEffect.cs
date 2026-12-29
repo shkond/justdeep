@@ -14,4 +14,7 @@ public interface IItemEffect
 
     /// <summary>Apply the effect to the player.</summary>
     void Apply(Player player);
+
+    /// <summary>Apply the effect using item instance metadata (quality/specialization).</summary>
+    void Apply(Player player, ItemInstance item) => Apply(player);
 }

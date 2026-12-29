@@ -171,7 +171,12 @@ public class Party
         return GetTotalCarriedWeight(registry) >= capacity * fullRatioThreshold;
     }
 
-    public int AddLoot(string definitionId, int quantity, ItemRegistry registry)
+    public int AddLoot(
+        string definitionId,
+        int quantity,
+        ItemRegistry registry,
+        ItemQuality quality = ItemQuality.Normal,
+        CraftingSpecialization specialization = CraftingSpecialization.None)
     {
         if (quantity <= 0) return 0;
 
@@ -182,7 +187,7 @@ public class Party
         {
             if (remaining <= 0) break;
 
-            if (InventoryService.AddItem(member.PersonalInventory, definitionId, remaining, registry).Success)
+            if (InventoryService.AddItem(member.PersonalInventory, definitionId, remaining, registry, quality, specialization).Success)
             {
                 added += remaining;
                 remaining = 0;
@@ -191,7 +196,7 @@ public class Party
 
             while (remaining > 0 && InventoryService.CanAdd(member.PersonalInventory, definitionId, 1, registry))
             {
-                if (!InventoryService.AddItem(member.PersonalInventory, definitionId, 1, registry).Success)
+                if (!InventoryService.AddItem(member.PersonalInventory, definitionId, 1, registry, quality, specialization).Success)
                 {
                     break;
                 }

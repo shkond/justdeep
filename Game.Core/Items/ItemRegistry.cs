@@ -69,6 +69,71 @@ public class ItemRegistry
             tags: ["smelt", "craft", "ore"],
             materialData: new MaterialData(MaterialType: "Metal")));
 
+        // ── Equipment: 革の鎧 ──
+        registry.Register(new ItemDefinition(
+            id: "leather_armor",
+            name: "革の鎧",
+            description: "軽くて丈夫な革製の鎧。防御と耐久を高める。",
+            category: ItemCategory.Equipment,
+            maxStack: 1,
+            unitWeight: 4.0,
+            basePrice: 110,
+            tags: ["armor", "leather"],
+            equipmentData: new EquipmentData(
+                Slot: EquipmentSlot.Armor,
+                DefenseBonus: 4,
+                HpBonus: 10,
+                EndBonus: 1)));
+
+        // ── Equipment: 鉄の盾 ──
+        registry.Register(new ItemDefinition(
+            id: "iron_shield",
+            name: "鉄の盾",
+            description: "堅牢な鉄製の盾。防御・筋力・耐久を高める。",
+            category: ItemCategory.Equipment,
+            maxStack: 1,
+            unitWeight: 3.5,
+            basePrice: 100,
+            tags: ["shield", "metal"],
+            equipmentData: new EquipmentData(
+                Slot: EquipmentSlot.Shield,
+                DefenseBonus: 4,
+                StrBonus: 1,
+                EndBonus: 1)));
+
+        // ── Equipment: 韋駄天のブーツ ──
+        registry.Register(new ItemDefinition(
+            id: "swift_boots",
+            name: "韋駄天のブーツ",
+            description: "足運びを軽くするブーツ。器用さと感覚を高める。",
+            category: ItemCategory.Equipment,
+            maxStack: 1,
+            unitWeight: 1.5,
+            basePrice: 95,
+            tags: ["legs", "boots"],
+            equipmentData: new EquipmentData(
+                Slot: EquipmentSlot.Legs,
+                DefenseBonus: 2,
+                DexBonus: 2,
+                SenBonus: 1)));
+
+        // ── Equipment: 職人の護符 ──
+        registry.Register(new ItemDefinition(
+            id: "artisan_charm",
+            name: "職人の護符",
+            description: "細工師の集中を高める護符。器用・知力・意志とHPを補強する。",
+            category: ItemCategory.Equipment,
+            maxStack: 1,
+            unitWeight: 0.5,
+            basePrice: 130,
+            tags: ["accessory", "charm"],
+            equipmentData: new EquipmentData(
+                Slot: EquipmentSlot.Accessory,
+                HpBonus: 15,
+                DexBonus: 1,
+                IntBonus: 1,
+                WilBonus: 2)));
+
         return registry;
     }
 }

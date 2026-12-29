@@ -1,6 +1,7 @@
 using System;
 using Game.Core.Adventurers;
 using Game.Core.Base;
+using Game.Core.Crafting;
 using Game.Core.Items;
 
 namespace Game.App.Panels;
@@ -23,7 +24,7 @@ public interface IGameCommands
     void BuyShopItem(string definitionId, int quantity = 1);
     void LeaveShop();
 
-    void CraftItem(string recipeId);
+    void CraftItem(string recipeId, CraftingPolicy policy = CraftingPolicy.Standard);
     void EnhanceEquippedItem(Guid playerId, EquipmentSlot slot);
 
     void HireMember(string name);
