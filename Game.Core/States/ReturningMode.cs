@@ -1,3 +1,4 @@
+using Game.Core.Adventurers;
 using Game.Core.Save;
 
 namespace Game.Core.States;
@@ -51,6 +52,14 @@ public class ReturningMode : IGameMode
         {
             RemainingTime = 0;
             session.AddToLog("拠点に到着した！");
+            foreach (var member in session.Party.Members)
+            {
+                int levelUps = member.Proficiency.AddXp(ProficiencyKind.Carrying, 1);
+                if (levelUps > 0)
+                {
+                    session.AddToLog($"{member.Name}の熟練度「{ProficiencyRecord.GetDisplayName(ProficiencyKind.Carrying)}」が Lv.{member.Proficiency.GetLevel(ProficiencyKind.Carrying)} に上昇！（運搬上限 {member.CarryCapacity:F0}）");
+                }
+            }
             engine.TransitionTo(new InBaseMode());
         }
         else

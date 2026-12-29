@@ -206,4 +206,75 @@ public class UiStateStoreTests
 
         Assert.Equal(1, notifyCount);
     }
+
+    [Fact]
+    public void Update_PlayerSnapshotTraitsAndProficiencies_DeduplicatesEqualAndNotifiesOnChange()
+    {
+        var store = new UiStateStore();
+        var playerId = Guid.NewGuid();
+        var player1 = new PlayerSnapshot(
+            playerId, "Hero", 1, 100, 100, 10, 7, 0, 50,
+            Traits: [new TraitSnapshot(Game.Core.Adventurers.TraitType.PackMule, "力持ち", "最大運搬量が10kg増加する。")],
+            TraitsSummary: "力持ち",
+            Proficiencies:
+            [
+                new ProficiencySnapshot(Game.Core.Adventurers.ProficiencyKind.MeleeCombat, "近接戦闘", 0, 4, 20),
+            ],
+            ProficienciesSummary: "近接戦闘 Lv.0(4/20)");
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = [player1],
+        });
+
+        int notifyCount = 0;
+        store.Subscribe(_ => notifyCount++);
+        Assert.Equal(1, notifyCount);
+
+        // Distinct arrays with identical contents must not notify
+        var equalClone = player1 with
+        {
+            Traits = new[] { new TraitSnapshot(Game.Core.Adventurers.TraitType.PackMule, "力持ち", "最大運搬量が10kg増加する。") },
+            Proficiencies = new[]
+            {
+                new ProficiencySnapshot(Game.Core.Adventurers.ProficiencyKind.MeleeCombat, "近接戦闘", 0, 4, 20),
+            },
+        };
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = [equalClone],
+        });
+        Assert.Equal(1, notifyCount);
+
+        // Changed proficiency XP/level must notify
+        var xpChanged = player1 with
+        {
+            Proficiencies = new[]
+            {
+                new ProficiencySnapshot(Game.Core.Adventurers.ProficiencyKind.MeleeCombat, "近接戦闘", 1, 0, 20),
+            },
+            ProficienciesSummary = "近接戦闘 Lv.1(0/20)",
+        };
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = [xpChanged],
+        });
+        Assert.Equal(2, notifyCount);
+
+        // Changed trait must notify
+        var traitChanged = xpChanged with
+        {
+            Traits = new[] { new TraitSnapshot(Game.Core.Adventurers.TraitType.Brawler, "剛腕", "近接攻撃のダメージが10%増加する。") },
+            TraitsSummary = "剛腕",
+        };
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = [traitChanged],
+        });
+        Assert.Equal(3, notifyCount);
+    }
 }

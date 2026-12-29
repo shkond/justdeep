@@ -123,6 +123,8 @@
                                 </StackPanel>
                                 <TextBlock Text="{Binding StatsText}" FontFamily="Courier New" FontSize="11" Foreground="#444444"/>
                                 <TextBlock Text="{Binding RecommendedRolesText}" FontSize="11" Foreground="#1565C0"/>
+                                <TextBlock Text="{Binding TraitsText}" FontSize="11" Foreground="#2E7D32" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding ProficienciesText}" FontSize="11" Foreground="#6A1B9A" TextWrapping="Wrap"/>
                             </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -149,6 +151,8 @@
                                 </StackPanel>
                                 <TextBlock Text="{Binding StatsText}" FontFamily="Courier New" FontSize="11" Foreground="#444444"/>
                                 <TextBlock Text="{Binding RecommendedRolesText}" FontSize="11" Foreground="#1565C0"/>
+                                <TextBlock Text="{Binding TraitsText}" FontSize="11" Foreground="#2E7D32" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding ProficienciesText}" FontSize="11" Foreground="#6A1B9A" TextWrapping="Wrap"/>
                             </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

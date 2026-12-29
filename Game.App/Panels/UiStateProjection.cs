@@ -150,6 +150,40 @@ public static class UiStateProjection
             .ToArray();
         var topSummary = string.Join(" / ", rankedRoles.Take(3).Select(r => $"{r.DisplayName}({r.Score})"));
 
+        var traits = p.Traits
+            .Select(t =>
+            {
+                var trait = TraitFactory.Create(t);
+                return new TraitSnapshot(trait.Type, trait.DisplayName, trait.Description);
+            })
+            .ToArray();
+        var traitsSummary = traits.Length == 0
+            ? "なし"
+            : string.Join(" / ", traits.Select(t => t.DisplayName));
+
+        ProficiencyKind[] primaryProficiencies =
+        [
+            ProficiencyKind.MeleeCombat,
+            ProficiencyKind.ItemCrafting,
+            ProficiencyKind.Carrying,
+            ProficiencyKind.HealingProvided,
+        ];
+        var proficiencyKinds = primaryProficiencies
+            .Concat(p.Proficiency.GetNonZeroEntries().Select(e => e.Kind))
+            .Distinct()
+            .ToArray();
+        var proficiencies = proficiencyKinds
+            .Select(kind => new ProficiencySnapshot(
+                kind,
+                ProficiencyRecord.GetDisplayName(kind),
+                p.Proficiency.GetLevel(kind),
+                p.Proficiency.GetXp(kind),
+                ProficiencyRecord.XpPerLevel))
+            .ToArray();
+        var proficienciesSummary = string.Join(
+            " / ",
+            proficiencies.Select(pr => $"{pr.DisplayName} Lv.{pr.Level}({pr.Xp}/{pr.XpPerLevel})"));
+
         return new PlayerSnapshot(
             PlayerId: p.Id,
             Name: p.Name,
@@ -175,7 +209,11 @@ public static class UiStateProjection
             AssignedRole: p.AssignedRole,
             AssignedRoleName: RoleAptitude.GetDisplayName(p.AssignedRole),
             RecommendedRolesSummary: topSummary,
-            RoleAptitudes: rankedRoles);
+            RoleAptitudes: rankedRoles,
+            Traits: traits,
+            TraitsSummary: traitsSummary,
+            Proficiencies: proficiencies,
+            ProficienciesSummary: proficienciesSummary);
     }
 
     private static string? FormatEquippedName(ItemInstance? item, ItemRegistry registry)

@@ -1,3 +1,4 @@
+using Game.Core.Adventurers;
 using Game.Core.Save;
 
 namespace Game.Core.States;
@@ -39,9 +40,24 @@ public class InBaseMode : IGameMode
             foreach (var player in session.Party.Members)
             {
                 if (player.CurrentHp >= player.TotalMaxHp) continue;
-                int healAmount = Math.Max(1, (player.TotalMaxHp + 19) / 20) + session.Facilities.RecoveryHpBonusPerTick;
+                int baseHeal = Math.Max(1, (player.TotalMaxHp + 19) / 20) + session.Facilities.RecoveryHpBonusPerTick;
+                double healBonus = player.GetHealBonus();
+                int healAmount = healBonus > 0
+                    ? Math.Max(1, (int)Math.Round(baseHeal * (1.0 + healBonus), MidpointRounding.AwayFromZero))
+                    : baseHeal;
+                int hpBefore = player.CurrentHp;
                 player.Heal(healAmount);
-                session.AddToLog($"休息中… {player.Name} HP {healAmount} 回復（HP: {player.CurrentHp}/{player.TotalMaxHp}）");
+                int actualHealed = player.CurrentHp - hpBefore;
+                int healXp = actualHealed / 10;
+                if (healXp > 0)
+                {
+                    int levelUps = player.Proficiency.AddXp(ProficiencyKind.HealingProvided, healXp);
+                    if (levelUps > 0)
+                    {
+                        session.AddToLog($"{player.Name}の熟練度「{ProficiencyRecord.GetDisplayName(ProficiencyKind.HealingProvided)}」が Lv.{player.Proficiency.GetLevel(ProficiencyKind.HealingProvided)} に上昇！");
+                    }
+                }
+                session.AddToLog($"休息中… {player.Name} HP {actualHealed} 回復（HP: {player.CurrentHp}/{player.TotalMaxHp}）");
             }
         }
         else if (!IsFullyRecovered)

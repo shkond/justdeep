@@ -1,4 +1,5 @@
 using Game.Core.Adventurers;
+using Game.Core.Adventurers.Traits;
 using Game.Core.Items;
 
 namespace Game.Core;
@@ -11,6 +12,12 @@ public class Player
     public string Name { get; private set; }
     public AdventurerStats Stats { get; private set; }
     public AdventurerRole? AssignedRole { get; set; }
+
+    /// <summary>冒険者が保有する特性一覧。</summary>
+    public IReadOnlyList<TraitType> Traits { get; private set; } = [];
+
+    /// <summary>熟練度（営み）記録。拠点および戦闘から経験値を積む。</summary>
+    public ProficiencyRecord Proficiency { get; } = new();
 
     /// <summary>スタッツから自動計算される適性スコア。</summary>
     public RoleAptitude Aptitude => new(Stats);
@@ -34,7 +41,11 @@ public class Player
 
     // ── Inventory capacity ──
     /// <summary>Maximum total weight the player can carry.</summary>
-    public double CarryCapacity => Stats.CarryCapacity + (Level - 1) * 5.0;
+    public double CarryCapacity =>
+        Stats.CarryCapacity
+        + (Level - 1) * 5.0
+        + (HasTrait(TraitType.PackMule) ? PackMuleTrait.CarryBonus : 0.0)
+        + ProficiencyRecord.GetCarryBonus(Proficiency.GetLevel(ProficiencyKind.Carrying));
 
     /// <summary>
     /// Player-owned personal inventory container.
@@ -50,22 +61,67 @@ public class Player
         [EquipmentSlot.Accessory] = null,
     };
 
-    public Player(string name, AdventurerStats? stats = null, AdventurerRole? assignedRole = null)
-        : this(Guid.NewGuid(), name, stats, assignedRole)
+    public Player(
+        string name,
+        AdventurerStats? stats = null,
+        AdventurerRole? assignedRole = null,
+        IReadOnlyList<TraitType>? traits = null)
+        : this(Guid.NewGuid(), name, stats, assignedRole, traits)
     {
     }
 
-    public Player(Guid id, string name, AdventurerStats? stats = null, AdventurerRole? assignedRole = null)
+    public Player(
+        Guid id,
+        string name,
+        AdventurerStats? stats = null,
+        AdventurerRole? assignedRole = null,
+        IReadOnlyList<TraitType>? traits = null)
     {
         Id = id;
         Name = name;
         Stats = stats ?? AdventurerStats.Default;
         AssignedRole = assignedRole;
+        Traits = traits is not null ? traits.Distinct().ToList().AsReadOnly() : [];
         _level = 1;
         CurrentHp = MaxHp;
         Experience = 0;
         Gold = 50;
         PersonalInventory = InventoryContainer.Create(InventoryKind.Personal, CarryCapacity);
+        Proficiency.LevelChanged += OnProficiencyLevelChanged;
+    }
+
+    /// <summary>特性を冒険者に付与する。2回呼び出しは上書き。</summary>
+    public void SetTraits(IReadOnlyList<TraitType> traits)
+    {
+        ArgumentNullException.ThrowIfNull(traits);
+        Traits = traits.Distinct().ToList().AsReadOnly();
+        SyncInventoryCarryCapacity();
+    }
+
+    /// <summary>指定特性を持つか判定する。</summary>
+    public bool HasTrait(TraitType t) => Traits.Contains(t);
+
+    /// <summary>加工ボーナス（熟練度 + Meticulous 特性）。</summary>
+    public double GetCraftingBonus()
+        => ProficiencyRecord.GetCraftingBonus(Proficiency.GetLevel(ProficiencyKind.ItemCrafting))
+           + (HasTrait(TraitType.Meticulous) ? MeticulousTrait.CraftingBonus : 0.0);
+
+    /// <summary>回復量ボーナス（熟練度）。</summary>
+    public double GetHealBonus()
+        => ProficiencyRecord.GetHealBonus(Proficiency.GetLevel(ProficiencyKind.HealingProvided));
+
+    /// <summary>近接攻撃ダメージ倍率（Brawler 特性 + 近接熟練度）。</summary>
+    public double GetMeleeDamageMultiplier()
+        => 1.0
+           + (HasTrait(TraitType.Brawler) ? (BrawlerTrait.DamageMultiplier - 1.0) : 0.0)
+           + ProficiencyRecord.GetMeleeBonus(Proficiency.GetLevel(ProficiencyKind.MeleeCombat));
+
+    private void OnProficiencyLevelChanged(ProficiencyKind kind, int newLevel)
+    {
+        if (kind == ProficiencyKind.Carrying)
+        {
+            SyncInventoryCarryCapacity();
+        }
     }
 
     public bool IsAlive => CurrentHp > 0;
@@ -132,6 +188,10 @@ public class Player
     public void TakeDamage(int damage)
     {
         int actualDamage = Math.Max(1, damage - TotalDefense);
+        if (HasTrait(TraitType.IronSkin))
+        {
+            actualDamage = Math.Max(1, (int)Math.Floor(actualDamage * IronSkinTrait.IncomingDamageMultiplier + 1e-9));
+        }
         CurrentHp = Math.Max(0, CurrentHp - actualDamage);
     }
 
@@ -160,7 +220,7 @@ public class Player
         }
     }
 
-    private void SyncInventoryCarryCapacity()
+    internal void SyncInventoryCarryCapacity()
     {
         if (PersonalInventory is not null && PersonalInventory.Kind == InventoryKind.Personal)
         {

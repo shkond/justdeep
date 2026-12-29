@@ -24,6 +24,18 @@ public record RoleAptitudeSnapshot(
     string DisplayName,
     int Score);
 
+public record TraitSnapshot(
+    TraitType Type,
+    string DisplayName,
+    string Description);
+
+public record ProficiencySnapshot(
+    ProficiencyKind Kind,
+    string DisplayName,
+    int Level,
+    int Xp,
+    int XpPerLevel);
+
 /// <summary>
 /// UI-focused immutable player snapshot.
 /// Keeps UI decoupled from Core domain types.
@@ -47,7 +59,11 @@ public record PlayerSnapshot(
     AdventurerRole? AssignedRole = null,
     string AssignedRoleName = "未任命",
     string RecommendedRolesSummary = "",
-    IReadOnlyList<RoleAptitudeSnapshot>? RoleAptitudes = null
+    IReadOnlyList<RoleAptitudeSnapshot>? RoleAptitudes = null,
+    IReadOnlyList<TraitSnapshot>? Traits = null,
+    string TraitsSummary = "",
+    IReadOnlyList<ProficiencySnapshot>? Proficiencies = null,
+    string ProficienciesSummary = ""
 )
 {
     public virtual bool Equals(PlayerSnapshot? other)
@@ -73,7 +89,11 @@ public record PlayerSnapshot(
                && AssignedRole == other.AssignedRole
                && AssignedRoleName == other.AssignedRoleName
                && RecommendedRolesSummary == other.RecommendedRolesSummary
-               && NullableSequenceEqual(RoleAptitudes, other.RoleAptitudes);
+               && NullableSequenceEqual(RoleAptitudes, other.RoleAptitudes)
+               && NullableSequenceEqual(Traits, other.Traits)
+               && TraitsSummary == other.TraitsSummary
+               && NullableSequenceEqual(Proficiencies, other.Proficiencies)
+               && ProficienciesSummary == other.ProficienciesSummary;
     }
 
     public override int GetHashCode()
@@ -106,6 +126,26 @@ public record PlayerSnapshot(
                 hash.Add(aptitude);
             }
         }
+
+        if (Traits is not null)
+        {
+            foreach (var trait in Traits)
+            {
+                hash.Add(trait);
+            }
+        }
+
+        hash.Add(TraitsSummary);
+
+        if (Proficiencies is not null)
+        {
+            foreach (var proficiency in Proficiencies)
+            {
+                hash.Add(proficiency);
+            }
+        }
+
+        hash.Add(ProficienciesSummary);
 
         return hash.ToHashCode();
     }

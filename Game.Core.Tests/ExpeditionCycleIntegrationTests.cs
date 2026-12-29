@@ -106,7 +106,8 @@ public class ExpeditionCycleIntegrationTests
     public void FullCycle_InventoryFullRetreat_SettlesLootToStash_AndAllowsReexpedition()
     {
         var engine = new GameEngine();
-        engine.StartNewGame(["Hero"], seed: 42, startInBase: true);
+        // Use a deterministic seed whose re-launched expedition does not immediately roll a Shop room.
+        engine.StartNewGame(["Hero"], seed: 4, startInBase: true);
         engine.LaunchExpedition();
         Assert.Equal(1, engine.Session.ExpeditionCount);
 

@@ -185,6 +185,7 @@ public class AutomationRuleTests
         {
             var probe = new XoshiroRng(s);
             AdventurerStatsFactory.Generate(probe);
+            TraitFactory.GenerateTraits(probe);
             if (probe.Next(100) >= 50)
             {
                 nonCombatSeed = s;

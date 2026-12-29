@@ -633,7 +633,8 @@ public class PanelViewModelTests
         Assert.False(playerInfo.IsVisible);
 
         // Start in Base
-        engine.StartNewGame(["Hero"], seed: 42, startInBase: true);
+        // Use a deterministic seed that enters combat before encountering a Shop room.
+        engine.StartNewGame(["Hero"], seed: 4, startInBase: true);
         Sync();
         AssertSingleWorkspacePanelVisible("Base");
         Assert.True(playerInfo.IsVisible);
@@ -907,5 +908,62 @@ public class PanelViewModelTests
                 (leader.PlayerId, (AdventurerRole?)null),
             ],
             commands.AssignRoleCalls);
+    }
+
+    // ══════════════════════════════════════════════
+    //  Phase 2 Step 2: Traits & Proficiencies UI tests
+    // ══════════════════════════════════════════════
+
+    [Fact]
+    public void PlayerInfo_ShowsTraitsAndProficiencies()
+    {
+        var store = new UiStateStore();
+        var vm = new PlayerInfoPanelViewModel(store, new StubGameCommands());
+
+        var player = MakePlayer(name: "ボブ") with
+        {
+            TraitsSummary = "力持ち / 丁寧",
+            ProficienciesSummary = "近接戦闘 Lv.1(3/20) / 加工 Lv.0(6/20) / 運搬 Lv.0(2/20) / 回復 Lv.0(5/20)",
+        };
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = [player],
+        });
+
+        Assert.Contains("特性: 力持ち / 丁寧", vm.PlayerStats);
+        Assert.Contains("熟練: 近接戦闘 Lv.1(3/20) / 加工 Lv.0(6/20) / 運搬 Lv.0(2/20) / 回復 Lv.0(5/20)", vm.PlayerStats);
+    }
+
+    [Fact]
+    public void Base_AndProjection_ShowTraitsAndProficienciesForPartyAndReserve()
+    {
+        var engine = new GameEngine();
+        engine.StartNewGame(["Leader"], seed: 42, startInBase: true);
+        var leader = engine.Session.Party.Members[0];
+        leader.SetTraits([TraitType.PackMule, TraitType.Meticulous]);
+        leader.Proficiency.AddXp(ProficiencyKind.MeleeCombat, 23); // Lv.1, XP 3
+        leader.Gold = 200;
+        Assert.True(engine.HireMember("Reserve"));
+        var reserve = engine.Session.ReserveMembers[0];
+        reserve.SetTraits([TraitType.Bloodlust]);
+        reserve.Proficiency.AddXp(ProficiencyKind.Carrying, 5);
+
+        var projected = UiStateProjection.FromEngine(engine, hasSaveData: false);
+        var store = new UiStateStore();
+        var vm = new BasePanelViewModel(store, new StubGameCommands());
+        store.Update(projected);
+
+        var partyRow = Assert.Single(vm.PartyMembers);
+        Assert.Equal("特性: 力持ち / 丁寧", partyRow.TraitsText);
+        Assert.Contains("近接戦闘 Lv.1(3/20)", partyRow.ProficienciesText);
+        Assert.Contains("加工 Lv.0(0/20)", partyRow.ProficienciesText);
+        Assert.Contains("運搬 Lv.0(0/20)", partyRow.ProficienciesText);
+        Assert.Contains("回復 Lv.0(0/20)", partyRow.ProficienciesText);
+
+        var reserveRow = Assert.Single(vm.ReserveMembers);
+        Assert.Equal("特性: 渇血", reserveRow.TraitsText);
+        Assert.Contains("運搬 Lv.0(5/20)", reserveRow.ProficienciesText);
     }
 }

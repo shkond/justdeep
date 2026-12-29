@@ -224,6 +224,7 @@ public class Phase1Step2Tests
         {
             var probe = new XoshiroRng(s);
             AdventurerStatsFactory.Generate(probe);
+            TraitFactory.GenerateTraits(probe);
             int roll = probe.Next(100);
             if (roll >= 70 && roll < 85)
             {

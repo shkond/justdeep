@@ -17,8 +17,17 @@ public class PlayerData
     public double CarryCapacity { get; set; }
     public AdventurerStatsData? Stats { get; set; }
     public AdventurerRole? AssignedRole { get; set; }
+    public List<TraitType> Traits { get; set; } = [];
+    public List<ProficiencyEntryData> Proficiencies { get; set; } = [];
     public InventoryContainerData? PersonalInventory { get; set; }
     public List<EquippedItemData> EquippedItems { get; set; } = [];
+}
+
+public class ProficiencyEntryData
+{
+    public ProficiencyKind Kind { get; set; }
+    public int Level { get; set; }
+    public int Xp { get; set; }
 }
 
 public class AdventurerStatsData

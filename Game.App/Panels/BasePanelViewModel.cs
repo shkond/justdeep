@@ -59,6 +59,16 @@ internal static class MemberRoleUiHelper
         => string.IsNullOrEmpty(player.RecommendedRolesSummary)
             ? ""
             : $"おすすめ役職: {player.RecommendedRolesSummary}";
+
+    public static string FormatTraitsText(PlayerSnapshot player)
+        => string.IsNullOrEmpty(player.TraitsSummary)
+            ? ""
+            : $"特性: {player.TraitsSummary}";
+
+    public static string FormatProficienciesText(PlayerSnapshot player)
+        => string.IsNullOrEmpty(player.ProficienciesSummary)
+            ? ""
+            : $"熟練: {player.ProficienciesSummary}";
 }
 
 public sealed class EquipmentItemRowViewModel
@@ -100,6 +110,8 @@ public sealed partial class PartyMemberRowViewModel : ObservableObject
     public string DisplayText { get; }
     public string StatsText { get; }
     public string RecommendedRolesText { get; }
+    public string TraitsText { get; }
+    public string ProficienciesText { get; }
     public IReadOnlyList<RoleOptionViewModel> RoleOptions { get; }
     public bool CanRemove { get; }
     public IRelayCommand RemoveCommand { get; }
@@ -117,6 +129,8 @@ public sealed partial class PartyMemberRowViewModel : ObservableObject
         DisplayText = $"{player.Name} [{player.AssignedRoleName}] (Lv.{player.Level} HP:{player.CurrentHp}/{player.MaxHp} ATK:{player.Attack} DEF:{player.Defense} 運搬:{player.CarryCapacity:F0})";
         StatsText = MemberRoleUiHelper.FormatStatsText(player);
         RecommendedRolesText = MemberRoleUiHelper.FormatRecommendedRolesText(player);
+        TraitsText = MemberRoleUiHelper.FormatTraitsText(player);
+        ProficienciesText = MemberRoleUiHelper.FormatProficienciesText(player);
         RoleOptions = MemberRoleUiHelper.BuildRoleOptions(player);
         SelectedRoleOption = RoleOptions.FirstOrDefault(o => o.Role == _currentRole) ?? RoleOptions[0];
         CanRemove = canRemove;
@@ -145,6 +159,8 @@ public sealed partial class ReserveMemberRowViewModel : ObservableObject
     public string DisplayText { get; }
     public string StatsText { get; }
     public string RecommendedRolesText { get; }
+    public string TraitsText { get; }
+    public string ProficienciesText { get; }
     public IReadOnlyList<RoleOptionViewModel> RoleOptions { get; }
     public bool CanAdd { get; }
     public bool CanSwap { get; }
@@ -168,6 +184,8 @@ public sealed partial class ReserveMemberRowViewModel : ObservableObject
         DisplayText = $"{reserve.Name} [{reserve.AssignedRoleName}] (Lv.{reserve.Level} HP:{reserve.CurrentHp}/{reserve.MaxHp} 運搬:{reserve.CarryCapacity:F0})";
         StatsText = MemberRoleUiHelper.FormatStatsText(reserve);
         RecommendedRolesText = MemberRoleUiHelper.FormatRecommendedRolesText(reserve);
+        TraitsText = MemberRoleUiHelper.FormatTraitsText(reserve);
+        ProficienciesText = MemberRoleUiHelper.FormatProficienciesText(reserve);
         RoleOptions = MemberRoleUiHelper.BuildRoleOptions(reserve);
         SelectedRoleOption = RoleOptions.FirstOrDefault(o => o.Role == _currentRole) ?? RoleOptions[0];
         CanAdd = canAdd;

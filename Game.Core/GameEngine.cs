@@ -65,7 +65,13 @@ public class GameEngine
         ItemRegistry = ItemRegistry.CreateDefault();
         CraftingRegistry = CraftingRegistry.CreateDefault();
 
-        var party = new Party(names.Select(name => new Player(name, AdventurerStatsFactory.Generate(Rng))));
+        var members = names.Select(name =>
+        {
+            var stats = AdventurerStatsFactory.Generate(Rng);
+            var traits = TraitFactory.GenerateTraits(Rng);
+            return new Player(name, stats, traits: traits);
+        }).ToList();
+        var party = new Party(members);
 
         if (startInBase)
         {
@@ -233,6 +239,7 @@ public class GameEngine
             effect.Apply(player);
             int healed = player.CurrentHp - hpBefore;
             Session.AddToLog($"{player.Name}は{def.Name}を購入して使用！ HP {healed} 回復！（-{potionCost} ゴールド）");
+            AwardHealingProficiency(player, healed);
         }
         else
         {
@@ -287,6 +294,7 @@ public class GameEngine
         effect.Apply(player);
         int healed = player.CurrentHp - hpBefore;
         Session.AddToLog($"{player.Name}は{def.Name}を使用した！（HP +{healed}）");
+        AwardHealingProficiency(player, healed);
         return true;
     }
 
@@ -461,7 +469,7 @@ public class GameEngine
     /// <summary>
     /// Craft an item using a registered recipe. Valid only in InBase state.
     /// </summary>
-    public bool CraftItem(string recipeId)
+    public bool CraftItem(string recipeId, Guid? crafterPlayerId = null)
     {
         if (Session.CurrentStateId != GameState.InBase)
         {
@@ -498,6 +506,13 @@ public class GameEngine
             return false;
         }
 
+        var crafter = ResolveBaseCrafter(crafterPlayerId);
+        if (crafterPlayerId.HasValue && crafter is null)
+        {
+            Session.AddToLog("加工担当の冒険者が見つかりません。");
+            return false;
+        }
+
         foreach (var ingredient in recipe.Ingredients)
         {
             ConsumeBaseItems(ingredient.DefinitionId, ingredient.Quantity);
@@ -508,13 +523,43 @@ public class GameEngine
             Session.Party.SpendGold(recipe.GoldCost);
         }
 
-        InventoryService.AddItem(
-            Session.GetSharedInventory(InventoryKind.Stash),
-            recipe.OutputDefinitionId,
-            recipe.OutputQuantity,
-            ItemRegistry);
+        double craftingBonus = crafter?.GetCraftingBonus() ?? 0.0;
+        int bonusTier = RollCraftingBonusTier(craftingBonus);
+        var stash = Session.GetSharedInventory(InventoryKind.Stash);
 
-        Session.AddToLog($"加工成功！ {outputDef.Name}x{recipe.OutputQuantity} を作成した。");
+        if (outputDef.Category == ItemCategory.Equipment)
+        {
+            if (bonusTier > 0)
+            {
+                var craftedInstance = new ItemInstance(recipe.OutputDefinitionId, recipe.OutputQuantity, bonusTier);
+                InventoryService.AddInstance(stash, craftedInstance, ItemRegistry);
+                Session.AddToLog($"加工成功！ 高品質な {outputDef.Name} +{bonusTier} x{recipe.OutputQuantity} を作成した。（担当: {crafter?.Name ?? "拠点"}）");
+            }
+            else
+            {
+                InventoryService.AddItem(stash, recipe.OutputDefinitionId, recipe.OutputQuantity, ItemRegistry);
+                Session.AddToLog($"加工成功！ {outputDef.Name}x{recipe.OutputQuantity} を作成した。");
+            }
+        }
+        else
+        {
+            int totalOutput = recipe.OutputQuantity + bonusTier;
+            InventoryService.AddItem(stash, recipe.OutputDefinitionId, totalOutput, ItemRegistry);
+            if (bonusTier > 0)
+            {
+                Session.AddToLog($"加工成功！ {outputDef.Name}x{totalOutput}（ボーナス+{bonusTier}）を作成した。（担当: {crafter?.Name ?? "拠点"}）");
+            }
+            else
+            {
+                Session.AddToLog($"加工成功！ {outputDef.Name}x{totalOutput} を作成した。");
+            }
+        }
+
+        if (crafter is not null)
+        {
+            AwardCraftingProficiency(crafter, 3);
+        }
+
         return true;
     }
 
@@ -624,6 +669,11 @@ public class GameEngine
             var upgraded = new ItemInstance(entry.DefinitionId, 1, entry.Item.UpgradeLevel + 1);
             stash.Entries.Add(new InventoryEntry(upgraded));
             Session.AddToLog($"倉庫の{def.Name}を +{upgraded.UpgradeLevel} に強化した！（-{oreCost} 鉄鉱石, -{goldCost} G）");
+            var crafter = ResolveBaseCrafter(null);
+            if (crafter is not null)
+            {
+                AwardCraftingProficiency(crafter, 3);
+            }
             return true;
         }
 
@@ -658,10 +708,14 @@ public class GameEngine
         }
 
         var stats = AdventurerStatsFactory.Generate(Rng);
-        var recruit = new Player(trimmedName, stats) { Gold = 0 };
+        var traits = TraitFactory.GenerateTraits(Rng);
+        var recruit = new Player(trimmedName, stats, traits: traits) { Gold = 0 };
         Session.ReserveMembers.Add(recruit);
         var topRole = recruit.Aptitude.TopRoles(1).First();
-        Session.AddToLog($"新たな冒険者 {trimmedName} を雇用した！（おすすめ役職: {RoleAptitude.GetDisplayName(topRole)} / -{HireMemberGoldCost} ゴールド）");
+        var traitText = traits.Count > 0
+            ? string.Join(" / ", traits.Select(TraitFactory.GetDisplayName))
+            : "なし";
+        Session.AddToLog($"新たな冒険者 {trimmedName} を雇用した！（おすすめ役職: {RoleAptitude.GetDisplayName(topRole)} / 特性: {traitText} / -{HireMemberGoldCost} ゴールド）");
         return true;
     }
 
@@ -1092,7 +1146,64 @@ public class GameEngine
         Session.Party.SpendGold(goldCost);
         item.UpgradeLevel++;
         Session.AddToLog($"{label}を +{item.UpgradeLevel} に強化した！（-{oreCost} 鉄鉱石, -{goldCost} G）");
+        var crafter = ResolveBaseCrafter(null);
+        if (crafter is not null)
+        {
+            AwardCraftingProficiency(crafter, 3);
+        }
         return true;
+    }
+
+    private Player? ResolveBaseCrafter(Guid? crafterPlayerId)
+    {
+        if (crafterPlayerId.HasValue)
+        {
+            return FindEditablePlayer(crafterPlayerId.Value);
+        }
+
+        return Session.Party.Members
+            .Concat(Session.ReserveMembers)
+            .OrderBy(p => p.AssignedRole == AdventurerRole.Crafter ? 0 : 1)
+            .ThenByDescending(p => p.GetCraftingBonus())
+            .ThenByDescending(p => p.Aptitude.GetScore(AdventurerRole.Crafter))
+            .FirstOrDefault();
+    }
+
+    private int RollCraftingBonusTier(double bonus)
+    {
+        if (bonus <= 0)
+        {
+            return 0;
+        }
+
+        int guaranteed = (int)Math.Floor(bonus + 1e-9);
+        double frac = Math.Max(0.0, bonus - guaranteed);
+        bool proc = frac > 1e-9 && Rng.Next(1000) < (int)Math.Round(frac * 1000);
+        return guaranteed + (proc ? 1 : 0);
+    }
+
+    private void AwardCraftingProficiency(Player crafter, int amount)
+    {
+        int levelUps = crafter.Proficiency.AddXp(ProficiencyKind.ItemCrafting, amount);
+        if (levelUps > 0)
+        {
+            Session.AddToLog($"{crafter.Name}の熟練度「{ProficiencyRecord.GetDisplayName(ProficiencyKind.ItemCrafting)}」が Lv.{crafter.Proficiency.GetLevel(ProficiencyKind.ItemCrafting)} に上昇！");
+        }
+    }
+
+    private void AwardHealingProficiency(Player player, int healedAmount)
+    {
+        int xp = healedAmount / 10;
+        if (xp <= 0)
+        {
+            return;
+        }
+
+        int levelUps = player.Proficiency.AddXp(ProficiencyKind.HealingProvided, xp);
+        if (levelUps > 0)
+        {
+            Session.AddToLog($"{player.Name}の熟練度「{ProficiencyRecord.GetDisplayName(ProficiencyKind.HealingProvided)}」が Lv.{player.Proficiency.GetLevel(ProficiencyKind.HealingProvided)} に上昇！");
+        }
     }
 
     // ── Restore helpers ──

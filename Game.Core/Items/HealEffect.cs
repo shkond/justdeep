@@ -17,5 +17,11 @@ public class HealEffect : IItemEffect
         => player.IsAlive && player.CurrentHp < player.TotalMaxHp;
 
     public void Apply(Player player)
-        => player.Heal(Amount);
+    {
+        double bonus = player.GetHealBonus();
+        int effectiveAmount = bonus > 0
+            ? Math.Max(1, (int)Math.Round(Amount * (1.0 + bonus), MidpointRounding.AwayFromZero))
+            : Amount;
+        player.Heal(effectiveAmount);
+    }
 }

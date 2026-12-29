@@ -179,6 +179,15 @@ public class GameSession
                 WIL = player.Stats.WIL,
             },
             AssignedRole = player.AssignedRole,
+            Traits = player.Traits.ToList(),
+            Proficiencies = player.Proficiency.GetNonZeroEntries()
+                .Select(e => new ProficiencyEntryData
+                {
+                    Kind = e.Kind,
+                    Level = e.Level,
+                    Xp = e.Xp,
+                })
+                .ToList(),
             PersonalInventory = ToContainerData(player.PersonalInventory),
         };
 
@@ -215,12 +224,25 @@ public class GameSession
             ? p.AssignedRole.Value
             : null;
 
-        var player = new Player(id, p.Name, stats, assignedRole)
+        var traits = p.Traits is not null
+            ? p.Traits.Where(Enum.IsDefined).Distinct().ToList()
+            : [];
+
+        var player = new Player(id, p.Name, stats, assignedRole, traits)
         {
             Level = Math.Max(1, p.Level),
             Experience = p.Experience,
             Gold = p.Gold,
         };
+
+        if (p.Proficiencies is not null)
+        {
+            foreach (var entry in p.Proficiencies)
+            {
+                if (!Enum.IsDefined(entry.Kind)) continue;
+                player.Proficiency.SetEntry(entry.Kind, entry.Level, entry.Xp);
+            }
+        }
 
         // Resilience for broken/incomplete saves:
         // if personal inventory is missing, create a safe empty one.
@@ -239,6 +261,8 @@ public class GameSession
 
             player.PersonalInventory = FromContainerData(p.PersonalInventory);
         }
+
+        player.SyncInventoryCarryCapacity();
 
         if (p.EquippedItems is not null)
         {

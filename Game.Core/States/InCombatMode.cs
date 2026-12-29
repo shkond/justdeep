@@ -1,3 +1,5 @@
+using Game.Core.Adventurers;
+using Game.Core.Adventurers.Traits;
 using Game.Core.Save;
 
 namespace Game.Core.States;
@@ -56,12 +58,24 @@ public class InCombatMode : IGameMode
             damage += engine.Rng.Next(-2, 3);
             damage = Math.Max(1, damage);
 
+            double meleeMultiplier = combatant.GetMeleeDamageMultiplier();
+            if (meleeMultiplier > 1.0)
+            {
+                damage = Math.Max(1, (int)Math.Ceiling(damage * meleeMultiplier - 1e-9));
+            }
+
             enemy.TakeDamage(damage);
             session.AddToLog($"{combatant.Name}の攻撃！ {enemy.Name}に{damage}ダメージ！");
 
+            int meleeLevelUps = combatant.Proficiency.AddXp(ProficiencyKind.MeleeCombat, 1);
+            if (meleeLevelUps > 0)
+            {
+                session.AddToLog($"{combatant.Name}の熟練度「{ProficiencyRecord.GetDisplayName(ProficiencyKind.MeleeCombat)}」が Lv.{combatant.Proficiency.GetLevel(ProficiencyKind.MeleeCombat)} に上昇！");
+            }
+
             if (!enemy.IsAlive)
             {
-                HandleEnemyDefeated(session, engine);
+                HandleEnemyDefeated(session, engine, combatant);
                 return;
             }
         }
@@ -74,8 +88,10 @@ public class InCombatMode : IGameMode
         enemyDamage += engine.Rng.Next(-2, 3);
         enemyDamage = Math.Max(1, enemyDamage);
 
+        int targetHpBefore = incomingTarget.CurrentHp;
         incomingTarget.TakeDamage(Math.Max(1, enemyDamage - session.Facilities.CombatDefenseBonus));
-        session.AddToLog($"{enemy.Name}の攻撃！ {incomingTarget.Name}に{enemyDamage}ダメージ！");
+        int loggedDamage = targetHpBefore > 0 ? targetHpBefore - incomingTarget.CurrentHp : enemyDamage;
+        session.AddToLog($"{enemy.Name}の攻撃！ {incomingTarget.Name}に{loggedDamage}ダメージ！");
 
         if (session.Party.AllDown)
         {
@@ -107,12 +123,24 @@ public class InCombatMode : IGameMode
 
     // ── Private ──
 
-    private void HandleEnemyDefeated(GameSession session, GameEngine engine)
+    private void HandleEnemyDefeated(GameSession session, GameEngine engine, Player killer)
     {
         var enemy = session.CurrentEnemy!;
         bool isBoss = session.RoomsExplored > 0 && session.RoomsExplored % 5 == 0;
 
         session.AddToLog($"{enemy.Name}を倒した！");
+
+        if (killer.IsAlive && killer.HasTrait(TraitType.Bloodlust))
+        {
+            int hpBefore = killer.CurrentHp;
+            killer.Heal(BloodlustTrait.HealOnKill);
+            int healed = killer.CurrentHp - hpBefore;
+            if (healed > 0)
+            {
+                session.AddToLog($"{killer.Name}の特性「{TraitFactory.GetDisplayName(TraitType.Bloodlust)}」が発動！ HP {healed} 回復！");
+            }
+        }
+
         session.Party.DistributeExperience(enemy.ExpReward);
         session.Party.DistributeGold(enemy.GoldReward);
         session.AddToLog($"経験値 {enemy.ExpReward} と ゴールド {enemy.GoldReward} を獲得！");

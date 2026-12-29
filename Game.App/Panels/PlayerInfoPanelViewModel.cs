@@ -59,6 +59,16 @@ public partial class PlayerInfoPanelViewModel : PanelViewModelBase
                     stats += $"\n適性: {player.RecommendedRolesSummary}";
                 }
 
+                if (!string.IsNullOrEmpty(player.TraitsSummary))
+                {
+                    stats += $"\n特性: {player.TraitsSummary}";
+                }
+
+                if (!string.IsNullOrEmpty(player.ProficienciesSummary))
+                {
+                    stats += $"\n熟練: {player.ProficienciesSummary}";
+                }
+
                 if (player.EquippedWeapon is not null)
                 {
                     stats += $"\n武器: {player.EquippedWeapon}";

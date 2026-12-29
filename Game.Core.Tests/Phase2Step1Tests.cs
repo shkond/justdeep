@@ -315,6 +315,8 @@ public class Phase2Step1Tests
         var legacyPlayer = save.SessionState.Players[0];
         legacyPlayer.Stats = null;
         legacyPlayer.AssignedRole = null;
+        legacyPlayer.Traits = [];
+        legacyPlayer.Proficiencies = [];
         legacyPlayer.Level = 2;
         legacyPlayer.CurrentHp = 85;
 
