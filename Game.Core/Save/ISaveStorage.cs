@@ -11,4 +11,7 @@ public interface ISaveStorage
 
     /// <summary>Load save data, or null if no save exists.</summary>
     GameSaveData? Load();
+
+    /// <summary>Whether persisted save data currently exists.</summary>
+    bool Exists() => Load() is not null;
 }

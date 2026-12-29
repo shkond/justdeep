@@ -56,8 +56,17 @@ public class Player
     /// <summary>Current HP as a percentage (0–100).</summary>
     public double HpPercent => TotalMaxHp > 0 ? (double)CurrentHp / TotalMaxHp * 100 : 0;
 
+    /// <summary>True when HP falls to or below the specified ratio (0.0–1.0) while alive.</summary>
+    public bool ShouldRetreatAt(double hpThresholdRatio)
+    {
+        if (!IsAlive || MaxHp <= 0 || hpThresholdRatio <= 0.0)
+            return false;
+
+        return (double)CurrentHp / MaxHp <= hpThresholdRatio + 1e-9;
+    }
+
     /// <summary>True when HP falls to 30% or below — signals retreat.</summary>
-    public bool ShouldRetreat => IsAlive && HpPercent <= 30;
+    public bool ShouldRetreat => ShouldRetreatAt(0.3);
 
     // ── Equipment stat bonuses ──
 

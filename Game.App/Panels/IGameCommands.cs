@@ -14,6 +14,7 @@ public interface IGameCommands
     void StartGame();
     void UsePotion(Guid playerId);
     void LaunchExpedition();
+    void Retreat();
 
     void EquipItem(Guid playerId, string definitionId);
     void UnequipItem(Guid playerId, EquipmentSlot slot);
@@ -31,4 +32,10 @@ public interface IGameCommands
 
     void UpgradeFacility(FacilityType facilityType);
     void SetAutoRelaunchInBase(bool enabled);
+
+    void SaveGame();
+    void LoadGame();
+    void SetRetreatHpThreshold(double threshold);
+    void SetAutoReturnEnabled(bool enabled);
+    void SetAutoReexpeditionEnabled(bool enabled);
 }

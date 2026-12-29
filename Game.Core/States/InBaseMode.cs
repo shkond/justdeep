@@ -21,8 +21,13 @@ public class InBaseMode : IGameMode
     {
         ActionTimer = 0;
         RecoveryTimer = 0;
+        session.CurrentEnemy = null;
+        session.RoomsExplored = 0;
+        engine.SettleExpeditionLoot();
         IsFullyRecovered = session.Party.IsFullyHealed;
-        session.AddToLog("拠点に到着。休息を開始する。");
+        session.AddToLog(IsFullyRecovered
+            ? "拠点に到着。遠征の準備が整っている。"
+            : "拠点に到着。休息を開始する。");
     }
 
     public void ExecuteAction(GameSession session, GameEngine engine)
@@ -33,7 +38,7 @@ public class InBaseMode : IGameMode
         {
             foreach (var player in session.Party.Members)
             {
-                if (!player.IsAlive || player.CurrentHp >= player.TotalMaxHp) continue;
+                if (player.CurrentHp >= player.TotalMaxHp) continue;
                 int healAmount = Math.Max(1, player.TotalMaxHp / 20) + session.Facilities.RecoveryHpBonusPerTick;
                 player.Heal(healAmount);
                 session.AddToLog($"休息中… {player.Name} HP {healAmount} 回復（HP: {player.CurrentHp}/{player.TotalMaxHp}）");
@@ -42,7 +47,7 @@ public class InBaseMode : IGameMode
         else if (!IsFullyRecovered)
         {
             IsFullyRecovered = true;
-            if (session.AutoRelaunchInBase)
+            if (session.AutoRelaunchInBase && engine.Automation.AutoReexpeditionEnabled)
             {
                 session.AddToLog("HP全回復。再遠征を自動開始する。");
                 engine.LaunchExpedition();

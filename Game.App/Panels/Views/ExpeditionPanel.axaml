@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:panels="using:Game.App.Panels"
+             x:Class="Game.App.Panels.Views.ExpeditionPanel"
+             x:DataType="panels:ExpeditionPanelViewModel">
+
+    <StackPanel Spacing="8" IsVisible="{Binding IsVisible}">
+        <TextBlock Text="{Binding HeaderText}" FontSize="16" FontWeight="Bold"
+                   Foreground="#1565C0"/>
+
+        <TextBlock Text="{Binding ExpeditionStatusText}"
+                   FontFamily="Courier New"
+                   Background="#E3F2FD"
+                   Padding="10"
+                   FontSize="13"/>
+
+        <TextBlock Text="{Binding CarriedLootText}"
+                   FontFamily="Courier New"
+                   Background="#F5F5F5"
+                   Padding="10"
+                   FontSize="13"
+                   TextWrapping="Wrap"/>
+
+        <Button Content="撤退する"
+                Command="{Binding RetreatCommand}"
+                IsEnabled="{Binding CanRetreat}"
+                IsVisible="{Binding CanRetreat}"
+                Width="200" HorizontalAlignment="Left"
+                FontSize="14" FontWeight="Bold"/>
+    </StackPanel>
+
+</UserControl>

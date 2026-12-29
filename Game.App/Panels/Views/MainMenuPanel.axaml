@@ -8,6 +8,9 @@
         <TextBlock Text="新しい冒険を始める" FontSize="18" FontWeight="Bold"/>
         <Button Content="新規ゲーム開始" Command="{Binding StartGameCommand}" 
                 Width="200" HorizontalAlignment="Left"/>
+        <Button Content="続きから（ロード）" Command="{Binding LoadGameCommand}"
+                IsEnabled="{Binding CanLoadGame}"
+                Width="200" HorizontalAlignment="Left"/>
     </StackPanel>
 
 </UserControl>

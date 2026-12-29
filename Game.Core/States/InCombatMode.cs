@@ -17,6 +17,11 @@ public class InCombatMode : IGameMode
     /// <summary>Local reference to the current enemy for ToSaveData().</summary>
     private Enemy? _enemy;
 
+    public InCombatMode(Enemy? enemy = null)
+    {
+        _enemy = enemy;
+    }
+
     public void Enter(GameSession session, GameEngine engine)
     {
         ActionTimer = 0;
@@ -79,7 +84,7 @@ public class InCombatMode : IGameMode
             session.CurrentEnemy = null;
             _enemy = null;
         }
-        else if (session.Party.ShouldRetreat)
+        else if (engine.ShouldRetreat())
         {
             session.AddToLog("HP危険！ 戦闘を離脱して撤退を開始する！");
             session.CurrentEnemy = null;
@@ -105,13 +110,43 @@ public class InCombatMode : IGameMode
     private void HandleEnemyDefeated(GameSession session, GameEngine engine)
     {
         var enemy = session.CurrentEnemy!;
+        bool isBoss = session.RoomsExplored > 0 && session.RoomsExplored % 5 == 0;
 
         session.AddToLog($"{enemy.Name}を倒した！");
         session.Party.DistributeExperience(enemy.ExpReward);
         session.Party.DistributeGold(enemy.GoldReward);
         session.AddToLog($"経験値 {enemy.ExpReward} と ゴールド {enemy.GoldReward} を獲得！");
 
-        if (session.RoomsExplored % 5 == 0) // Boss defeated
+        string dropId;
+        int dropQty;
+        if (isBoss)
+        {
+            dropId = "iron_sword";
+            dropQty = 1;
+        }
+        else
+        {
+            dropId = engine.Rng.Next(100) < 75 ? "iron_ore" : "healing_potion";
+            dropQty = engine.Rng.Next(1, 3);
+        }
+
+        int added = session.Party.AddLoot(dropId, dropQty, engine.ItemRegistry);
+        bool lootOverflowed = added < dropQty;
+        string dropName = engine.ItemRegistry.Get(dropId)?.Name ?? dropId;
+        if (added > 0 && lootOverflowed)
+        {
+            session.AddToLog($"戦利品を獲得: {dropName} x{added}（一部持ちきれず）");
+        }
+        else if (added > 0)
+        {
+            session.AddToLog($"戦利品を獲得: {dropName} x{added}");
+        }
+        else if (lootOverflowed)
+        {
+            session.AddToLog($"戦利品 {dropName} x{dropQty} は持ちきれなかった！");
+        }
+
+        if (isBoss) // Boss defeated
         {
             session.CurrentFloor++;
             session.RoomsExplored = 0;
@@ -121,10 +156,11 @@ public class InCombatMode : IGameMode
         session.CurrentEnemy = null;
         _enemy = null;
 
-        // Retreat if HP is critical after victory
-        if (session.Party.ShouldRetreat)
+        // Retreat if HP is critical or inventory is full after victory
+        var retreatReason = engine.GetAutoRetreatReason() ?? (lootOverflowed ? "インベントリ満杯" : null);
+        if (retreatReason is not null)
         {
-            session.AddToLog("HP危険！ 撤退を開始する！");
+            session.AddToLog($"{retreatReason}！ 撤退を開始する！");
             engine.TransitionTo(ReturningMode.CreateForSession(session));
         }
         else

@@ -19,6 +19,14 @@ public class InDungeonMode : IGameMode
 
     public void ExecuteAction(GameSession session, GameEngine engine)
     {
+        var preRetreat = engine.GetAutoRetreatReason();
+        if (preRetreat is not null)
+        {
+            session.AddToLog($"{preRetreat}！ 撤退を開始する！");
+            engine.TransitionTo(ReturningMode.CreateForSession(session));
+            return;
+        }
+
         session.RoomsExplored++;
 
         // Boss every 5 rooms
@@ -39,14 +47,18 @@ public class InDungeonMode : IGameMode
         else
             room = DungeonRoom.Empty;
 
-        HandleRoom(room, session, engine);
+        bool lootOverflowed = HandleRoom(room, session, engine);
 
         // After room event, check retreat condition (only if we haven't already
         // transitioned to combat/shopping — those modes handle their own transitions)
-        if (engine.CurrentMode == this && session.Party.ShouldRetreat)
+        if (engine.CurrentMode == this)
         {
-            session.AddToLog("HP危険！ 撤退を開始する！");
-            engine.TransitionTo(ReturningMode.CreateForSession(session));
+            var postRetreat = engine.GetAutoRetreatReason() ?? (lootOverflowed ? "インベントリ満杯" : null);
+            if (postRetreat is not null)
+            {
+                session.AddToLog($"{postRetreat}！ 撤退を開始する！");
+                engine.TransitionTo(ReturningMode.CreateForSession(session));
+            }
         }
     }
 
@@ -59,26 +71,27 @@ public class InDungeonMode : IGameMode
 
     // ── Private ──
 
-    private void HandleRoom(DungeonRoom room, GameSession session, GameEngine engine)
+    private bool HandleRoom(DungeonRoom room, GameSession session, GameEngine engine)
     {
         switch (room)
         {
             case DungeonRoom.Enemy:
                 EnterCombat(false, session, engine);
-                break;
+                return false;
             case DungeonRoom.Boss:
                 EnterCombat(true, session, engine);
-                break;
+                return false;
             case DungeonRoom.Treasure:
-                OpenTreasure(session, engine);
-                break;
+                return OpenTreasure(session, engine);
             case DungeonRoom.Shop:
                 session.AddToLog("ショップを見つけた！");
                 engine.TransitionTo(new ShoppingMode());
-                break;
+                return false;
             case DungeonRoom.Empty:
                 session.AddToLog("空の部屋だ。");
-                break;
+                return false;
+            default:
+                return false;
         }
     }
 
@@ -106,27 +119,46 @@ public class InDungeonMode : IGameMode
         engine.TransitionTo(new InCombatMode());
     }
 
-    private void OpenTreasure(GameSession session, GameEngine engine)
+    private bool OpenTreasure(GameSession session, GameEngine engine)
     {
         int goldFound = engine.Rng.Next(20, 50) + session.CurrentFloor * 10 + session.Facilities.ExplorationGoldBonus;
         session.Party.DistributeGold(goldFound);
 
-        const string materialId = "iron_ore";
-        int materialCount = 1 + session.Facilities.ExplorationMaterialBonus;
-        var materialDef = engine.ItemRegistry.Get(materialId);
-        if (materialDef is not null)
+        int lootRoll = engine.Rng.Next(100);
+        string itemId;
+        int qty;
+        if (lootRoll < 60)
         {
-            var leaderInventory = session.Party.Members[0].PersonalInventory;
-            var target = InventoryService.CanAdd(leaderInventory, materialId, materialCount, engine.ItemRegistry)
-                ? leaderInventory
-                : session.GetSharedInventory(InventoryKind.Stash);
-
-            InventoryService.AddItem(target, materialId, materialCount, engine.ItemRegistry);
-            session.AddToLog($"宝箱を発見！ ゴールド {goldFound} と {materialDef.Name}x{materialCount} を獲得！");
+            itemId = "iron_ore";
+            qty = engine.Rng.Next(2, 5) + session.Facilities.ExplorationMaterialBonus;
+        }
+        else if (lootRoll < 85)
+        {
+            itemId = "healing_potion";
+            qty = engine.Rng.Next(1, 3);
         }
         else
         {
-            session.AddToLog($"宝箱を発見！ ゴールド {goldFound} を獲得！");
+            itemId = "iron_sword";
+            qty = 1;
         }
+
+        int added = session.Party.AddLoot(itemId, qty, engine.ItemRegistry);
+        string itemName = engine.ItemRegistry.Get(itemId)?.Name ?? itemId;
+
+        if (added == 0)
+        {
+            session.AddToLog($"宝箱を発見！ ゴールド {goldFound} を獲得！（{itemName} x{qty} は持ちきれなかった）");
+        }
+        else if (added < qty)
+        {
+            session.AddToLog($"宝箱を発見！ ゴールド {goldFound} と {itemName} x{added} を獲得！（一部持ちきれず）");
+        }
+        else
+        {
+            session.AddToLog($"宝箱を発見！ ゴールド {goldFound} と {itemName} x{added} を獲得！");
+        }
+
+        return added < qty;
     }
 }

@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Game.Core;
 
 namespace Game.App.Panels;
@@ -35,5 +36,11 @@ public partial class CombatPanelViewModel : PanelViewModelBase
         {
             EnemyInfo = "";
         }
+    }
+
+    [RelayCommand]
+    private void Retreat()
+    {
+        Commands.Retreat();
     }
 }
