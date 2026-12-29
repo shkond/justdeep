@@ -9,7 +9,8 @@
         <TextBlock Text="{Binding PlayerStats}" 
                    FontFamily="Courier New" 
                    Background="#F0F0F0" 
-                   Padding="10"/>
+                   Padding="10"
+                   TextWrapping="Wrap"/>
         <TextBlock Text="{Binding GameStatus}" 
                    FontFamily="Courier New"
                    Background="#E0E0FF"

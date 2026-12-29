@@ -1,4 +1,5 @@
 using Game.Core;
+using Game.Core.Adventurers;
 using Game.Core.Items;
 using Game.Core.States;
 using Xunit;
@@ -139,7 +140,8 @@ public class Phase1Step2Tests
     {
         var engine = new GameEngine();
         engine.StartNewGame(["Hero"], seed: 42);
-        var hero = engine.Session.Party.Members[0];
+        var hero = new Player("Hero", AdventurerStats.Default);
+        engine.Session.Party = new Party([hero]);
         hero.CurrentHp = 40;
         int goldBefore = hero.Gold;
         InventoryService.AddItem(hero.PersonalInventory, "healing_potion", 2, engine.ItemRegistry);
@@ -155,7 +157,8 @@ public class Phase1Step2Tests
     public void UsePotion_AtBase_CanConsumeFromStash()
     {
         var engine = CreateEngineAtBase();
-        var hero = engine.Session.Party.Members[0];
+        var hero = new Player("Hero", AdventurerStats.Default);
+        engine.Session.Party = new Party([hero]);
         hero.CurrentHp = 35;
         int goldBefore = hero.Gold;
         var stash = engine.Session.GetSharedInventory(InventoryKind.Stash);
@@ -197,7 +200,8 @@ public class Phase1Step2Tests
             basePrice: 60,
             consumableData: new ConsumableData(new HealEffect(80))));
 
-        var hero = engine.Session.Party.Members[0];
+        var hero = new Player("Hero", AdventurerStats.Default);
+        engine.Session.Party = new Party([hero]);
         hero.CurrentHp = 10;
         InventoryService.AddItem(hero.PersonalInventory, "hi_potion", 1, engine.ItemRegistry);
 
@@ -214,10 +218,12 @@ public class Phase1Step2Tests
     public void InDungeon_RollingShopRoom_TransitionsToShoppingMode()
     {
         // Search for a seed whose first Next(100) roll is in [70, 85) => DungeonRoom.Shop
+        // Advance past initial party stat generation to match StartNewGame(["Hero"], seed: s)
         ulong? shopSeed = null;
         for (ulong s = 1; s < 500; s++)
         {
             var probe = new XoshiroRng(s);
+            AdventurerStatsFactory.Generate(probe);
             int roll = probe.Next(100);
             if (roll >= 70 && roll < 85)
             {

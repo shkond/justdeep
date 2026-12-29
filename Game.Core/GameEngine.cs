@@ -1,3 +1,4 @@
+using Game.Core.Adventurers;
 using Game.Core.Base;
 using Game.Core.Crafting;
 using Game.Core.Items;
@@ -64,7 +65,7 @@ public class GameEngine
         ItemRegistry = ItemRegistry.CreateDefault();
         CraftingRegistry = CraftingRegistry.CreateDefault();
 
-        var party = new Party(names.Select(name => new Player(name)));
+        var party = new Party(names.Select(name => new Player(name, AdventurerStatsFactory.Generate(Rng))));
 
         if (startInBase)
         {
@@ -656,9 +657,51 @@ public class GameEngine
             return false;
         }
 
-        var recruit = new Player(trimmedName) { Gold = 0 };
+        var stats = AdventurerStatsFactory.Generate(Rng);
+        var recruit = new Player(trimmedName, stats) { Gold = 0 };
         Session.ReserveMembers.Add(recruit);
-        Session.AddToLog($"新たな冒険者 {trimmedName} を雇用した！（-{HireMemberGoldCost} ゴールド）");
+        var topRole = recruit.Aptitude.TopRoles(1).First();
+        Session.AddToLog($"新たな冒険者 {trimmedName} を雇用した！（おすすめ役職: {RoleAptitude.GetDisplayName(topRole)} / -{HireMemberGoldCost} ゴールド）");
+        return true;
+    }
+
+    /// <summary>
+    /// Assign or clear an adventurer's role. Valid only in InBase state.
+    /// </summary>
+    public bool AssignRole(Guid playerId, AdventurerRole? role)
+    {
+        if (Session.CurrentStateId != GameState.InBase)
+        {
+            return false;
+        }
+
+        var player = FindEditablePlayer(playerId);
+        if (player is null)
+        {
+            Session.AddToLog("対象の冒険者が見つかりません。");
+            return false;
+        }
+
+        if (role.HasValue && !Enum.IsDefined(role.Value))
+        {
+            return false;
+        }
+
+        if (player.AssignedRole == role)
+        {
+            return true;
+        }
+
+        player.AssignedRole = role;
+        if (role.HasValue)
+        {
+            Session.AddToLog($"{player.Name}の役職を「{RoleAptitude.GetDisplayName(role.Value)}」（適性:{player.Aptitude.GetScore(role.Value)}）に任命した。");
+        }
+        else
+        {
+            Session.AddToLog($"{player.Name}の役職を解除した。");
+        }
+
         return true;
     }
 

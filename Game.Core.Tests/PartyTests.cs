@@ -22,9 +22,9 @@ public class PartyTests
     [Fact]
     public void Aggregates_WorkForMultiMemberParty()
     {
-        var a = new Player("A") { CurrentHp = 10, MaxHp = 100 };
-        var b = new Player("B") { CurrentHp = 0, MaxHp = 100 };
-        var c = new Player("C") { CurrentHp = 60, MaxHp = 100 };
+        var a = new Player("A") { CurrentHp = 10 };
+        var b = new Player("B") { CurrentHp = 0 };
+        var c = new Player("C") { CurrentHp = 60 };
         var party = new Party([a, b, c]);
 
         Assert.True(party.IsAlive);

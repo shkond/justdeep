@@ -1,9 +1,9 @@
 using Game.App.Panels;
 using Game.Core;
-using Xunit;
-
+using Game.Core.Adventurers;
 using Game.Core.Base;
 using Game.Core.Items;
+using Xunit;
 
 namespace Game.App.Tests;
 
@@ -29,6 +29,7 @@ public class StubGameCommands : IGameCommands
     public List<Guid> AddToPartyCalls { get; } = [];
     public List<Guid> RemoveFromPartyCalls { get; } = [];
     public List<(Guid PartyId, Guid ReserveId)> SwapCalls { get; } = [];
+    public List<(Guid PlayerId, AdventurerRole? Role)> AssignRoleCalls { get; } = [];
     public List<FacilityType> UpgradeFacilityCalls { get; } = [];
     public List<bool> AutoRelaunchCalls { get; } = [];
     public List<double> RetreatThresholdCalls { get; } = [];
@@ -54,6 +55,7 @@ public class StubGameCommands : IGameCommands
     public void AddToParty(Guid reservePlayerId) => AddToPartyCalls.Add(reservePlayerId);
     public void RemoveFromParty(Guid partyPlayerId) => RemoveFromPartyCalls.Add(partyPlayerId);
     public void SwapPartyMember(Guid partyPlayerId, Guid reservePlayerId) => SwapCalls.Add((partyPlayerId, reservePlayerId));
+    public void AssignRole(Guid playerId, AdventurerRole? role) => AssignRoleCalls.Add((playerId, role));
     public void UpgradeFacility(FacilityType facilityType) => UpgradeFacilityCalls.Add(facilityType);
     public void SetAutoRelaunchInBase(bool enabled) => AutoRelaunchCalls.Add(enabled);
     public void SaveGame() => SaveGameCallCount++;
@@ -799,5 +801,111 @@ public class PanelViewModelTests
         Assert.Equal([0.45], commands.RetreatThresholdCalls);
         Assert.Equal([false], commands.AutoReexpeditionCalls);
         Assert.Equal("撤退HPしきい値: 45%", vm.RetreatHpThresholdText);
+    }
+
+    // ══════════════════════════════════════════════
+    //  Phase 2 Step 1: Stats & RoleAptitude UI tests
+    // ══════════════════════════════════════════════
+
+    [Fact]
+    public void PlayerInfo_ShowsCoreStatsAndRoleInfo()
+    {
+        var store = new UiStateStore();
+        var vm = new PlayerInfoPanelViewModel(store, new StubGameCommands());
+
+        var player = MakePlayer(name: "アリス") with
+        {
+            Stats = new AdventurerStatsSnapshot(8, 5, 3, 4, 7, 3),
+            CarryCapacity = 44.0,
+            AssignedRole = AdventurerRole.Vanguard,
+            AssignedRoleName = "前衛",
+            RecommendedRolesSummary = "前衛(38) / 荷物持ち(38) / 盾(35)",
+        };
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = [player]
+        });
+
+        Assert.Contains("役職: 前衛", vm.PlayerStats);
+        Assert.Contains("運搬上限: 44", vm.PlayerStats);
+        Assert.Contains("STR:8 DEX:5 INT:3", vm.PlayerStats);
+        Assert.Contains("SEN:4 END:7 WIL:3", vm.PlayerStats);
+        Assert.Contains("適性: 前衛(38) / 荷物持ち(38) / 盾(35)", vm.PlayerStats);
+    }
+
+    [Fact]
+    public void Base_MemberRoleDisplayAndAssignment_RoutesThroughIGameCommands()
+    {
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var vm = new BasePanelViewModel(store, commands);
+
+        var aptitudes = new RoleAptitudeSnapshot[]
+        {
+            new(AdventurerRole.Vanguard, "前衛", 38),
+            new(AdventurerRole.Porter, "荷物持ち", 38),
+            new(AdventurerRole.Tank, "盾", 35),
+        };
+
+        var leader = MakePlayer(name: "Leader") with
+        {
+            Stats = new AdventurerStatsSnapshot(8, 5, 3, 4, 7, 3),
+            CarryCapacity = 44.0,
+            AssignedRole = AdventurerRole.Vanguard,
+            AssignedRoleName = "前衛",
+            RecommendedRolesSummary = "前衛(38) / 荷物持ち(38) / 盾(35)",
+            RoleAptitudes = aptitudes,
+        };
+
+        var reserve = MakePlayer(name: "Reserve") with
+        {
+            Stats = new AdventurerStatsSnapshot(3, 8, 4, 9, 3, 3),
+            CarryCapacity = 29.0,
+            AssignedRole = null,
+            AssignedRoleName = "未任命",
+            RecommendedRolesSummary = "偵察(43) / 弓(37) / 加工担当(35)",
+            RoleAptitudes =
+            [
+                new(AdventurerRole.Scout, "偵察", 43),
+                new(AdventurerRole.Archer, "弓", 37),
+                new(AdventurerRole.Crafter, "加工担当", 35),
+            ],
+        };
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = [leader],
+            ReservePlayers = [reserve],
+        });
+
+        // Initial selection must not echo AssignRole commands
+        Assert.Empty(commands.AssignRoleCalls);
+
+        var partyRow = Assert.Single(vm.PartyMembers);
+        Assert.Contains("STR:8 DEX:5 INT:3 SEN:4 END:7 WIL:3", partyRow.StatsText);
+        Assert.Contains("おすすめ役職: 前衛(38) / 荷物持ち(38) / 盾(35)", partyRow.RecommendedRolesText);
+        Assert.Equal(AdventurerRole.Vanguard, partyRow.SelectedRoleOption?.Role);
+
+        var reserveRow = Assert.Single(vm.ReserveMembers);
+        Assert.Contains("STR:3 DEX:8 INT:4 SEN:9 END:3 WIL:3", reserveRow.StatsText);
+        Assert.Contains("おすすめ役職: 偵察(43) / 弓(37) / 加工担当(35)", reserveRow.RecommendedRolesText);
+        Assert.Null(reserveRow.SelectedRoleOption?.Role);
+
+        // Changing role selection invokes AssignRole
+        partyRow.SelectedRoleOption = partyRow.RoleOptions.First(o => o.Role == AdventurerRole.Tank);
+        reserveRow.SelectedRoleOption = reserveRow.RoleOptions.First(o => o.Role == AdventurerRole.Scout);
+        // Clearing role back to unassigned invokes AssignRole with null
+        partyRow.SelectedRoleOption = partyRow.RoleOptions.First(o => o.Role is null);
+
+        Assert.Equal(
+            [
+                (leader.PlayerId, (AdventurerRole?)AdventurerRole.Tank),
+                (reserve.PlayerId, (AdventurerRole?)AdventurerRole.Scout),
+                (leader.PlayerId, (AdventurerRole?)null),
+            ],
+            commands.AssignRoleCalls);
     }
 }

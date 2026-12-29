@@ -1,22 +1,40 @@
+using Game.Core.Adventurers;
 using Game.Core.Items;
 
 namespace Game.Core;
 
 public class Player
 {
+    private int _level = 1;
+
     public Guid Id { get; }
     public string Name { get; private set; }
-    public int MaxHp { get; set; }
+    public AdventurerStats Stats { get; private set; }
+    public AdventurerRole? AssignedRole { get; set; }
+
+    /// <summary>スタッツから自動計算される適性スコア。</summary>
+    public RoleAptitude Aptitude => new(Stats);
+
+    public int Level
+    {
+        get => _level;
+        set
+        {
+            _level = Math.Max(1, value);
+            SyncInventoryCarryCapacity();
+        }
+    }
+
+    public int MaxHp => Stats.BaseMaxHp + (Level - 1) * 20;
     public int CurrentHp { get; set; }
-    public int Attack { get; set; }
-    public int Defense { get; set; }
-    public int Level { get; set; }
+    public int Attack => Stats.MeleeAttack + (Level - 1) * 3;
+    public int Defense => Stats.BaseDefense + (Level - 1) * 2;
     public int Experience { get; set; }
     public int Gold { get; set; }
 
     // ── Inventory capacity ──
     /// <summary>Maximum total weight the player can carry.</summary>
-    public double CarryCapacity { get; set; } = 50.0;
+    public double CarryCapacity => Stats.CarryCapacity + (Level - 1) * 5.0;
 
     /// <summary>
     /// Player-owned personal inventory container.
@@ -32,20 +50,19 @@ public class Player
         [EquipmentSlot.Accessory] = null,
     };
 
-    public Player(string name)
-        : this(Guid.NewGuid(), name)
+    public Player(string name, AdventurerStats? stats = null, AdventurerRole? assignedRole = null)
+        : this(Guid.NewGuid(), name, stats, assignedRole)
     {
     }
 
-    public Player(Guid id, string name)
+    public Player(Guid id, string name, AdventurerStats? stats = null, AdventurerRole? assignedRole = null)
     {
         Id = id;
         Name = name;
-        Level = 1;
-        MaxHp = 100;
+        Stats = stats ?? AdventurerStats.Default;
+        AssignedRole = assignedRole;
+        _level = 1;
         CurrentHp = MaxHp;
-        Attack = 10;
-        Defense = 5;
         Experience = 0;
         Gold = 50;
         PersonalInventory = InventoryContainer.Create(InventoryKind.Personal, CarryCapacity);
@@ -59,10 +76,10 @@ public class Player
     /// <summary>True when HP falls to or below the specified ratio (0.0–1.0) while alive.</summary>
     public bool ShouldRetreatAt(double hpThresholdRatio)
     {
-        if (!IsAlive || MaxHp <= 0 || hpThresholdRatio <= 0.0)
+        if (!IsAlive || TotalMaxHp <= 0 || hpThresholdRatio <= 0.0)
             return false;
 
-        return (double)CurrentHp / MaxHp <= hpThresholdRatio + 1e-9;
+        return (double)CurrentHp / TotalMaxHp <= hpThresholdRatio + 1e-9;
     }
 
     /// <summary>True when HP falls to 30% or below — signals retreat.</summary>
@@ -138,12 +155,16 @@ public class Player
         {
             Experience -= expNeeded;
             Level++;
-            MaxHp += 20;
-            CurrentHp = MaxHp;
-            Attack += 3;
-            Defense += 2;
-            CarryCapacity += 5;
+            CurrentHp = TotalMaxHp;
             expNeeded = Level * 100;
+        }
+    }
+
+    private void SyncInventoryCarryCapacity()
+    {
+        if (PersonalInventory is not null && PersonalInventory.Kind == InventoryKind.Personal)
+        {
+            PersonalInventory.UpdateRules(new InventoryRules(CarryCapacity));
         }
     }
 

@@ -13,7 +13,8 @@ public class ExpeditionCycleIntegrationTests
     public void FullCycle_BaseToDungeon_AutoProgress_HpRetreat_ReturnSettleRecover_Reexpedition()
     {
         var engine = new GameEngine();
-        engine.StartNewGame(["Hero"], seed: 42, startInBase: true);
+        // Use a deterministic seed whose RNG-generated solo Hero acquires loot before HP-triggered retreat.
+        engine.StartNewGame(["Hero"], seed: 4, startInBase: true);
 
         Assert.Equal(GameState.InBase, engine.Session.CurrentStateId);
         Assert.IsType<InBaseMode>(engine.CurrentMode);
@@ -109,8 +110,9 @@ public class ExpeditionCycleIntegrationTests
         engine.LaunchExpedition();
         Assert.Equal(1, engine.Session.ExpeditionCount);
 
-        // Fill personal inventory to 46.0 / 50.0 (>= 90% threshold)
-        var added = InventoryService.AddItem(Leader(engine).PersonalInventory, "iron_ore", 23, engine.ItemRegistry);
+        // Fill personal inventory to >= 90% of derived carry capacity
+        int oreCount = (int)Math.Floor(Leader(engine).CarryCapacity / 2.0);
+        var added = InventoryService.AddItem(Leader(engine).PersonalInventory, "iron_ore", oreCount, engine.ItemRegistry);
         Assert.True(added.Success);
         Assert.True(engine.Session.Party.IsInventoryFull(engine.ItemRegistry));
 
@@ -137,7 +139,7 @@ public class ExpeditionCycleIntegrationTests
         int ironOreInStash = stash.Entries
             .Where(e => e.DefinitionId == "iron_ore")
             .Sum(e => e.Quantity);
-        Assert.True(ironOreInStash >= 23);
+        Assert.True(ironOreInStash >= oreCount);
         Assert.Contains("鉄鉱石", engine.Session.LastSettlementSummary);
 
         // Re-launch 2nd expedition; personal bag is empty so it should not immediately retreat

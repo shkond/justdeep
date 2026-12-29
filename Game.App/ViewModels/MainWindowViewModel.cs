@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using Avalonia.Threading;
 using Game.Core;
+using Game.Core.Adventurers;
 using Game.Core.Base;
 using Game.Core.Items;
 using Game.Core.Save;
@@ -177,6 +178,12 @@ public partial class MainWindowViewModel : ViewModelBase, IGameCommands
     public void SwapPartyMember(Guid partyPlayerId, Guid reservePlayerId)
     {
         _engine.SwapPartyMember(partyPlayerId, reservePlayerId);
+        SyncUiState();
+    }
+
+    public void AssignRole(Guid playerId, AdventurerRole? role)
+    {
+        _engine.AssignRole(playerId, role);
         SyncUiState();
     }
 

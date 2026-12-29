@@ -1,3 +1,4 @@
+using Game.Core.Adventurers;
 using Game.Core.Items;
 
 namespace Game.Core.Save;
@@ -14,8 +15,20 @@ public class PlayerData
     public int Experience { get; set; }
     public int Gold { get; set; }
     public double CarryCapacity { get; set; }
+    public AdventurerStatsData? Stats { get; set; }
+    public AdventurerRole? AssignedRole { get; set; }
     public InventoryContainerData? PersonalInventory { get; set; }
     public List<EquippedItemData> EquippedItems { get; set; } = [];
+}
+
+public class AdventurerStatsData
+{
+    public int STR { get; set; } = 5;
+    public int DEX { get; set; } = 5;
+    public int INT { get; set; } = 5;
+    public int SEN { get; set; } = 5;
+    public int END { get; set; } = 5;
+    public int WIL { get; set; } = 5;
 }
 
 public class EquippedItemData

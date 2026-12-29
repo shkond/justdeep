@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Game.Core;
+using Game.Core.Adventurers;
 using Game.Core.Base;
 using Game.Core.Items;
 using Game.Core.States;
@@ -144,6 +145,11 @@ public static class UiStateProjection
         var armorItem = p.Equipment[EquipmentSlot.Armor];
         var accessoryItem = p.Equipment[EquipmentSlot.Accessory];
 
+        var rankedRoles = p.Aptitude.Ranked()
+            .Select(r => new RoleAptitudeSnapshot(r.Role, RoleAptitude.GetDisplayName(r.Role), r.Score))
+            .ToArray();
+        var topSummary = string.Join(" / ", rankedRoles.Take(3).Select(r => $"{r.DisplayName}({r.Score})"));
+
         return new PlayerSnapshot(
             PlayerId: p.Id,
             Name: p.Name,
@@ -157,7 +163,19 @@ public static class UiStateProjection
             EquippedWeapon: FormatEquippedName(weaponItem, registry),
             EquippedArmor: FormatEquippedName(armorItem, registry),
             EquippedAccessory: FormatEquippedName(accessoryItem, registry),
-            WeaponUpgradeLevel: weaponItem?.UpgradeLevel ?? 0);
+            WeaponUpgradeLevel: weaponItem?.UpgradeLevel ?? 0,
+            Stats: new AdventurerStatsSnapshot(
+                p.Stats.STR,
+                p.Stats.DEX,
+                p.Stats.INT,
+                p.Stats.SEN,
+                p.Stats.END,
+                p.Stats.WIL),
+            CarryCapacity: p.CarryCapacity,
+            AssignedRole: p.AssignedRole,
+            AssignedRoleName: RoleAptitude.GetDisplayName(p.AssignedRole),
+            RecommendedRolesSummary: topSummary,
+            RoleAptitudes: rankedRoles);
     }
 
     private static string? FormatEquippedName(ItemInstance? item, ItemRegistry registry)

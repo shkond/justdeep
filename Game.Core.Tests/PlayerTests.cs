@@ -35,7 +35,7 @@ public class PlayerTests
         Assert.Equal(100, player.MaxHp);
         Assert.Equal(100, player.CurrentHp);
         Assert.Equal(10, player.Attack);
-        Assert.Equal(5, player.Defense);
+        Assert.Equal(7, player.Defense);
         Assert.True(player.IsAlive);
     }
 
@@ -50,8 +50,8 @@ public class PlayerTests
         player.TakeDamage(30);
 
         // Assert
-        // Actual damage = Max(1, 30 - 5) = 25
-        Assert.Equal(initialHp - 25, player.CurrentHp);
+        // Actual damage = Max(1, 30 - 7) = 23
+        Assert.Equal(initialHp - 23, player.CurrentHp);
         Assert.True(player.IsAlive);
     }
 
@@ -113,7 +113,7 @@ public class PlayerTests
         Assert.Equal(120, player.MaxHp); // 100 + 20
         Assert.Equal(120, player.CurrentHp); // Healed to full
         Assert.Equal(13, player.Attack); // 10 + 3
-        Assert.Equal(7, player.Defense); // 5 + 2
+        Assert.Equal(9, player.Defense); // 7 + 2
     }
 
     [Fact]

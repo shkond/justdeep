@@ -38,12 +38,26 @@ public partial class PlayerInfoPanelViewModel : PanelViewModelBase
             PlayerStats = string.Join("\n\n", state.Players.Select(player =>
             {
                 var stats = $"【{player.Name}】\n" +
+                            $"役職: {player.AssignedRoleName}\n" +
                             $"レベル: {player.Level}\n" +
                             $"HP: {player.CurrentHp}/{player.MaxHp}\n" +
                             $"攻撃力: {player.Attack}\n" +
                             $"防御力: {player.Defense}\n" +
+                            $"運搬上限: {player.CarryCapacity:F0}\n" +
                             $"経験値: {player.Experience}/{player.Level * 100}\n" +
                             $"ゴールド: {player.Gold}";
+
+                if (player.Stats is not null)
+                {
+                    var s = player.Stats;
+                    stats += $"\nSTR:{s.STR} DEX:{s.DEX} INT:{s.INT}";
+                    stats += $"\nSEN:{s.SEN} END:{s.END} WIL:{s.WIL}";
+                }
+
+                if (!string.IsNullOrEmpty(player.RecommendedRolesSummary))
+                {
+                    stats += $"\n適性: {player.RecommendedRolesSummary}";
+                }
 
                 if (player.EquippedWeapon is not null)
                 {

@@ -1,4 +1,5 @@
 using System;
+using Game.Core.Adventurers;
 using Game.Core.Base;
 using Game.Core.Items;
 
@@ -29,6 +30,7 @@ public interface IGameCommands
     void AddToParty(Guid reservePlayerId);
     void RemoveFromParty(Guid partyPlayerId);
     void SwapPartyMember(Guid partyPlayerId, Guid reservePlayerId);
+    void AssignRole(Guid playerId, AdventurerRole? role);
 
     void UpgradeFacility(FacilityType facilityType);
     void SetAutoRelaunchInBase(bool enabled);

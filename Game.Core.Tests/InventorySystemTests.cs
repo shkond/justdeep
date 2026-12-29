@@ -1,4 +1,5 @@
 using Game.Core;
+using Game.Core.Adventurers;
 using Game.Core.Items;
 using Xunit;
 
@@ -341,7 +342,7 @@ public class InventorySystemTests
 
         var personalInventory = session.Party.Members[0].PersonalInventory;
         Assert.Equal(InventoryKind.Personal, personalInventory.Kind);
-        Assert.Equal(50.0, personalInventory.Rules.MaxWeight); // default CarryCapacity
+        Assert.Equal(35.0, personalInventory.Rules.MaxWeight); // default CarryCapacity (20 + 5*3)
 
         var stash = session.SharedInventories[InventoryKind.Stash];
         Assert.Equal(0, stash.Rules.MaxWeight); // unlimited
@@ -368,7 +369,7 @@ public class InventorySystemTests
 
         // Verify player inventory
         var restoredPlayerInv = restored.Party.Members[0].PersonalInventory;
-        Assert.Equal(50.0, restoredPlayerInv.Rules.MaxWeight);
+        Assert.Equal(35.0, restoredPlayerInv.Rules.MaxWeight);
         Assert.Equal(2, restoredPlayerInv.Entries.Count);
 
         var oreEntry = restoredPlayerInv.Entries.First(e => e.DefinitionId == "iron_ore");
@@ -410,7 +411,8 @@ public class InventorySystemTests
     [Fact]
     public void GameSession_FromSnapshot_WhenPersonalInventoryMissing_CreatesEmptyPersonalInventory()
     {
-        var session = new GameSession(new Party([new Player("Hero") { CarryCapacity = 75.0 }]));
+        var highStrStats = new AdventurerStats { STR = 10, DEX = 4, INT = 4, SEN = 4, END = 4, WIL = 4 };
+        var session = new GameSession(new Party([new Player("Hero", highStrStats)]));
         var snapshot = session.ToSnapshot();
         snapshot.Players[0].PersonalInventory = null;
 
@@ -420,7 +422,7 @@ public class InventorySystemTests
         Assert.NotNull(restoredPlayer.PersonalInventory);
         Assert.Equal(InventoryKind.Personal, restoredPlayer.PersonalInventory.Kind);
         Assert.Empty(restoredPlayer.PersonalInventory.Entries);
-        Assert.Equal(75.0, restoredPlayer.PersonalInventory.Rules.MaxWeight);
+        Assert.Equal(50.0, restoredPlayer.PersonalInventory.Rules.MaxWeight);
     }
 
     [Fact]
@@ -460,13 +462,14 @@ public class InventorySystemTests
     [Fact]
     public void GameSession_Snapshot_PreservesCarryCapacity()
     {
-        var player = new Player("Hero") { CarryCapacity = 75.0 };
+        var highStrStats = new AdventurerStats { STR = 10, DEX = 4, INT = 4, SEN = 4, END = 4, WIL = 4 };
+        var player = new Player("Hero", highStrStats);
         var session = new GameSession(new Party([player]));
 
         var snapshot = session.ToSnapshot();
         var restored = GameSession.FromSnapshot(snapshot);
 
-        Assert.Equal(75.0, restored.Party.Members[0].CarryCapacity);
+        Assert.Equal(50.0, restored.Party.Members[0].CarryCapacity);
     }
 
     // ══════════════════════════════════════════════
@@ -474,12 +477,12 @@ public class InventorySystemTests
     // ══════════════════════════════════════════════
 
     [Fact]
-    public void Player_DefaultCarryCapacity_Is50()
+    public void Player_DefaultCarryCapacity_IsDerivedFromStats()
     {
         var player = new Player("Hero");
-        Assert.Equal(50.0, player.CarryCapacity);
+        Assert.Equal(35.0, player.CarryCapacity);
         Assert.Equal(InventoryKind.Personal, player.PersonalInventory.Kind);
-        Assert.Equal(50.0, player.PersonalInventory.Rules.MaxWeight);
+        Assert.Equal(35.0, player.PersonalInventory.Rules.MaxWeight);
     }
 
     [Fact]
@@ -489,7 +492,8 @@ public class InventorySystemTests
         player.GainExperience(100); // Level 1 -> 2
 
         Assert.Equal(2, player.Level);
-        Assert.Equal(55.0, player.CarryCapacity);
+        Assert.Equal(40.0, player.CarryCapacity);
+        Assert.Equal(40.0, player.PersonalInventory.Rules.MaxWeight);
     }
 
     // ══════════════════════════════════════════════

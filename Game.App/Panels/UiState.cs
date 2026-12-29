@@ -2,10 +2,27 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Game.Core;
+using Game.Core.Adventurers;
 using Game.Core.Base;
 using Game.Core.Items;
 
 namespace Game.App.Panels;
+
+public record AdventurerStatsSnapshot(
+    int STR,
+    int DEX,
+    int INT,
+    int SEN,
+    int END,
+    int WIL)
+{
+    public static AdventurerStatsSnapshot Default { get; } = new(5, 5, 5, 5, 5, 5);
+}
+
+public record RoleAptitudeSnapshot(
+    AdventurerRole Role,
+    string DisplayName,
+    int Score);
 
 /// <summary>
 /// UI-focused immutable player snapshot.
@@ -24,8 +41,82 @@ public record PlayerSnapshot(
     string? EquippedWeapon = null,
     string? EquippedArmor = null,
     string? EquippedAccessory = null,
-    int WeaponUpgradeLevel = 0
-);
+    int WeaponUpgradeLevel = 0,
+    AdventurerStatsSnapshot? Stats = null,
+    double CarryCapacity = 35.0,
+    AdventurerRole? AssignedRole = null,
+    string AssignedRoleName = "未任命",
+    string RecommendedRolesSummary = "",
+    IReadOnlyList<RoleAptitudeSnapshot>? RoleAptitudes = null
+)
+{
+    public virtual bool Equals(PlayerSnapshot? other)
+    {
+        if (ReferenceEquals(this, other)) return true;
+        if (other is null || EqualityContract != other.EqualityContract) return false;
+
+        return PlayerId == other.PlayerId
+               && Name == other.Name
+               && Level == other.Level
+               && CurrentHp == other.CurrentHp
+               && MaxHp == other.MaxHp
+               && Attack == other.Attack
+               && Defense == other.Defense
+               && Experience == other.Experience
+               && Gold == other.Gold
+               && EquippedWeapon == other.EquippedWeapon
+               && EquippedArmor == other.EquippedArmor
+               && EquippedAccessory == other.EquippedAccessory
+               && WeaponUpgradeLevel == other.WeaponUpgradeLevel
+               && EqualityComparer<AdventurerStatsSnapshot?>.Default.Equals(Stats, other.Stats)
+               && CarryCapacity.Equals(other.CarryCapacity)
+               && AssignedRole == other.AssignedRole
+               && AssignedRoleName == other.AssignedRoleName
+               && RecommendedRolesSummary == other.RecommendedRolesSummary
+               && NullableSequenceEqual(RoleAptitudes, other.RoleAptitudes);
+    }
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(EqualityContract);
+        hash.Add(PlayerId);
+        hash.Add(Name);
+        hash.Add(Level);
+        hash.Add(CurrentHp);
+        hash.Add(MaxHp);
+        hash.Add(Attack);
+        hash.Add(Defense);
+        hash.Add(Experience);
+        hash.Add(Gold);
+        hash.Add(EquippedWeapon);
+        hash.Add(EquippedArmor);
+        hash.Add(EquippedAccessory);
+        hash.Add(WeaponUpgradeLevel);
+        hash.Add(Stats);
+        hash.Add(CarryCapacity);
+        hash.Add(AssignedRole);
+        hash.Add(AssignedRoleName);
+        hash.Add(RecommendedRolesSummary);
+
+        if (RoleAptitudes is not null)
+        {
+            foreach (var aptitude in RoleAptitudes)
+            {
+                hash.Add(aptitude);
+            }
+        }
+
+        return hash.ToHashCode();
+    }
+
+    private static bool NullableSequenceEqual<T>(IReadOnlyList<T>? a, IReadOnlyList<T>? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+        return a.SequenceEqual(b);
+    }
+}
 
 public record InventoryItemSnapshot(
     string DefinitionId,

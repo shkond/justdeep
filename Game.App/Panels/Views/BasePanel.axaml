@@ -106,9 +106,23 @@
                 <ItemsControl ItemsSource="{Binding PartyMembers}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="panels:PartyMemberRowViewModel">
-                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
-                                <TextBlock Text="{Binding DisplayText}" VerticalAlignment="Center" FontSize="12"/>
-                                <Button Content="待機へ" Command="{Binding RemoveCommand}" IsEnabled="{Binding CanRemove}" FontSize="11"/>
+                            <StackPanel Spacing="2" Margin="0,4">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="{Binding DisplayText}" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"/>
+                                    <ComboBox ItemsSource="{Binding RoleOptions}"
+                                              SelectedItem="{Binding SelectedRoleOption, Mode=TwoWay}"
+                                              MinWidth="150"
+                                              FontSize="11">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate x:DataType="panels:RoleOptionViewModel">
+                                                <TextBlock Text="{Binding Label}" FontSize="11"/>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <Button Content="待機へ" Command="{Binding RemoveCommand}" IsEnabled="{Binding CanRemove}" FontSize="11"/>
+                                </StackPanel>
+                                <TextBlock Text="{Binding StatsText}" FontFamily="Courier New" FontSize="11" Foreground="#444444"/>
+                                <TextBlock Text="{Binding RecommendedRolesText}" FontSize="11" Foreground="#1565C0"/>
                             </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -117,10 +131,24 @@
                 <ItemsControl ItemsSource="{Binding ReserveMembers}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="panels:ReserveMemberRowViewModel">
-                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
-                                <TextBlock Text="{Binding DisplayText}" VerticalAlignment="Center" FontSize="12"/>
-                                <Button Content="編入" Command="{Binding AddCommand}" IsEnabled="{Binding CanAdd}" FontSize="11"/>
-                                <Button Content="先頭と交代" Command="{Binding SwapWithLeaderCommand}" IsEnabled="{Binding CanSwap}" FontSize="11"/>
+                            <StackPanel Spacing="2" Margin="0,4">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="{Binding DisplayText}" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"/>
+                                    <ComboBox ItemsSource="{Binding RoleOptions}"
+                                              SelectedItem="{Binding SelectedRoleOption, Mode=TwoWay}"
+                                              MinWidth="150"
+                                              FontSize="11">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate x:DataType="panels:RoleOptionViewModel">
+                                                <TextBlock Text="{Binding Label}" FontSize="11"/>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <Button Content="編入" Command="{Binding AddCommand}" IsEnabled="{Binding CanAdd}" FontSize="11"/>
+                                    <Button Content="先頭と交代" Command="{Binding SwapWithLeaderCommand}" IsEnabled="{Binding CanSwap}" FontSize="11"/>
+                                </StackPanel>
+                                <TextBlock Text="{Binding StatsText}" FontFamily="Courier New" FontSize="11" Foreground="#444444"/>
+                                <TextBlock Text="{Binding RecommendedRolesText}" FontSize="11" Foreground="#1565C0"/>
                             </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

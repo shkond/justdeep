@@ -15,7 +15,7 @@ public class InventoryContainer
     public InventoryKind Kind { get; }
 
     /// <summary>Rules that govern capacity constraints.</summary>
-    public InventoryRules Rules { get; }
+    public InventoryRules Rules { get; private set; }
 
     /// <summary>Items currently in this container.</summary>
     public List<InventoryEntry> Entries { get; } = [];
@@ -24,6 +24,11 @@ public class InventoryContainer
     {
         Kind = kind;
         Rules = rules;
+    }
+
+    public void UpdateRules(InventoryRules rules)
+    {
+        Rules = rules ?? throw new ArgumentNullException(nameof(rules));
     }
 
     /// <summary>Create a container with no weight limit.</summary>

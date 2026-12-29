@@ -1,12 +1,65 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Game.Core;
+using Game.Core.Adventurers;
 using Game.Core.Items;
 
 namespace Game.App.Panels;
+
+public sealed class RoleOptionViewModel
+{
+    public AdventurerRole? Role { get; }
+    public string Label { get; }
+
+    public RoleOptionViewModel(AdventurerRole? role, string label)
+    {
+        Role = role;
+        Label = label;
+    }
+
+    public override string ToString() => Label;
+}
+
+internal static class MemberRoleUiHelper
+{
+    public static IReadOnlyList<RoleOptionViewModel> BuildRoleOptions(PlayerSnapshot player)
+    {
+        var options = new List<RoleOptionViewModel> { new(null, "未任命") };
+
+        if (player.RoleAptitudes is { Count: > 0 })
+        {
+            foreach (var aptitude in player.RoleAptitudes)
+            {
+                options.Add(new RoleOptionViewModel(aptitude.Role, $"{aptitude.DisplayName} (適性:{aptitude.Score})"));
+            }
+        }
+        else
+        {
+            foreach (var role in Enum.GetValues<AdventurerRole>())
+            {
+                options.Add(new RoleOptionViewModel(role, RoleAptitude.GetDisplayName(role)));
+            }
+        }
+
+        return options;
+    }
+
+    public static string FormatStatsText(PlayerSnapshot player)
+    {
+        if (player.Stats is null) return "";
+        var s = player.Stats;
+        return $"STR:{s.STR} DEX:{s.DEX} INT:{s.INT} SEN:{s.SEN} END:{s.END} WIL:{s.WIL}";
+    }
+
+    public static string FormatRecommendedRolesText(PlayerSnapshot player)
+        => string.IsNullOrEmpty(player.RecommendedRolesSummary)
+            ? ""
+            : $"おすすめ役職: {player.RecommendedRolesSummary}";
+}
 
 public sealed class EquipmentItemRowViewModel
 {
@@ -37,27 +90,69 @@ public sealed class CraftingRecipeRowViewModel
     }
 }
 
-public sealed class PartyMemberRowViewModel
+public sealed partial class PartyMemberRowViewModel : ObservableObject
 {
+    private readonly Guid _playerId;
+    private AdventurerRole? _currentRole;
+    private readonly IGameCommands _commands;
+    private readonly bool _isInitializing;
+
     public string DisplayText { get; }
+    public string StatsText { get; }
+    public string RecommendedRolesText { get; }
+    public IReadOnlyList<RoleOptionViewModel> RoleOptions { get; }
     public bool CanRemove { get; }
     public IRelayCommand RemoveCommand { get; }
 
+    [ObservableProperty]
+    private RoleOptionViewModel? _selectedRoleOption;
+
     public PartyMemberRowViewModel(PlayerSnapshot player, bool canRemove, IGameCommands commands)
     {
-        DisplayText = $"{player.Name} (Lv.{player.Level} HP:{player.CurrentHp}/{player.MaxHp} ATK:{player.Attack} DEF:{player.Defense})";
+        _playerId = player.PlayerId;
+        _currentRole = player.AssignedRole;
+        _commands = commands;
+        _isInitializing = true;
+
+        DisplayText = $"{player.Name} [{player.AssignedRoleName}] (Lv.{player.Level} HP:{player.CurrentHp}/{player.MaxHp} ATK:{player.Attack} DEF:{player.Defense} 運搬:{player.CarryCapacity:F0})";
+        StatsText = MemberRoleUiHelper.FormatStatsText(player);
+        RecommendedRolesText = MemberRoleUiHelper.FormatRecommendedRolesText(player);
+        RoleOptions = MemberRoleUiHelper.BuildRoleOptions(player);
+        SelectedRoleOption = RoleOptions.FirstOrDefault(o => o.Role == _currentRole) ?? RoleOptions[0];
         CanRemove = canRemove;
         RemoveCommand = new RelayCommand(() => commands.RemoveFromParty(player.PlayerId), () => canRemove);
+
+        _isInitializing = false;
+    }
+
+    partial void OnSelectedRoleOptionChanged(RoleOptionViewModel? value)
+    {
+        if (!_isInitializing && value is not null && value.Role != _currentRole)
+        {
+            _currentRole = value.Role;
+            _commands.AssignRole(_playerId, value.Role);
+        }
     }
 }
 
-public sealed class ReserveMemberRowViewModel
+public sealed partial class ReserveMemberRowViewModel : ObservableObject
 {
+    private readonly Guid _playerId;
+    private AdventurerRole? _currentRole;
+    private readonly IGameCommands _commands;
+    private readonly bool _isInitializing;
+
     public string DisplayText { get; }
+    public string StatsText { get; }
+    public string RecommendedRolesText { get; }
+    public IReadOnlyList<RoleOptionViewModel> RoleOptions { get; }
     public bool CanAdd { get; }
     public bool CanSwap { get; }
     public IRelayCommand AddCommand { get; }
     public IRelayCommand SwapWithLeaderCommand { get; }
+
+    [ObservableProperty]
+    private RoleOptionViewModel? _selectedRoleOption;
 
     public ReserveMemberRowViewModel(
         PlayerSnapshot reserve,
@@ -65,7 +160,16 @@ public sealed class ReserveMemberRowViewModel
         Guid? leaderId,
         IGameCommands commands)
     {
-        DisplayText = $"{reserve.Name} (Lv.{reserve.Level} HP:{reserve.CurrentHp}/{reserve.MaxHp})";
+        _playerId = reserve.PlayerId;
+        _currentRole = reserve.AssignedRole;
+        _commands = commands;
+        _isInitializing = true;
+
+        DisplayText = $"{reserve.Name} [{reserve.AssignedRoleName}] (Lv.{reserve.Level} HP:{reserve.CurrentHp}/{reserve.MaxHp} 運搬:{reserve.CarryCapacity:F0})";
+        StatsText = MemberRoleUiHelper.FormatStatsText(reserve);
+        RecommendedRolesText = MemberRoleUiHelper.FormatRecommendedRolesText(reserve);
+        RoleOptions = MemberRoleUiHelper.BuildRoleOptions(reserve);
+        SelectedRoleOption = RoleOptions.FirstOrDefault(o => o.Role == _currentRole) ?? RoleOptions[0];
         CanAdd = canAdd;
         CanSwap = leaderId.HasValue;
         AddCommand = new RelayCommand(() => commands.AddToParty(reserve.PlayerId), () => canAdd);
@@ -76,6 +180,17 @@ public sealed class ReserveMemberRowViewModel
                     commands.SwapPartyMember(leaderId.Value, reserve.PlayerId);
             },
             () => leaderId.HasValue);
+
+        _isInitializing = false;
+    }
+
+    partial void OnSelectedRoleOptionChanged(RoleOptionViewModel? value)
+    {
+        if (!_isInitializing && value is not null && value.Role != _currentRole)
+        {
+            _currentRole = value.Role;
+            _commands.AssignRole(_playerId, value.Role);
+        }
     }
 }
 

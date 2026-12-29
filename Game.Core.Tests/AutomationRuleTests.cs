@@ -1,4 +1,5 @@
 using Game.Core;
+using Game.Core.Adventurers;
 using Game.Core.Save;
 using Game.Core.States;
 using Xunit;
@@ -14,6 +15,13 @@ public class AutomationRuleTests
         var engine = new GameEngine();
         engine.StartNewGame(names.Length > 0 ? names : ["Hero"], seed: seed);
         return engine;
+    }
+
+    private static void UseDefaultStatsParty(GameEngine engine, params string[] names)
+    {
+        var members = (names.Length > 0 ? names : ["Hero"])
+            .Select(n => new Player(n, AdventurerStats.Default));
+        engine.Session.Party = new Party(members);
     }
 
     [Fact]
@@ -54,7 +62,7 @@ public class AutomationRuleTests
     public void ShouldRetreat_RespectsCustomThreshold(double threshold, int currentHp, bool expected)
     {
         var engine = CreateStartedEngine();
-        Leader(engine).MaxHp = 100;
+        UseDefaultStatsParty(engine, "Hero");
         Leader(engine).CurrentHp = currentHp;
         engine.SetRetreatHpThreshold(threshold);
 
@@ -76,13 +84,12 @@ public class AutomationRuleTests
     public void ShouldRetreat_MultiParty_ChecksAliveMembersOnly()
     {
         var engine = CreateStartedEngine(names: ["Hero", "Mage"]);
+        UseDefaultStatsParty(engine, "Hero", "Mage");
         engine.SetRetreatHpThreshold(0.5);
 
         var hero = engine.Session.Party.Members[0];
         var mage = engine.Session.Party.Members[1];
-        hero.MaxHp = 100;
         hero.CurrentHp = 80;
-        mage.MaxHp = 100;
         mage.CurrentHp = 0; // Downed member should not trigger retreat
 
         Assert.False(engine.ShouldRetreat());
@@ -95,13 +102,13 @@ public class AutomationRuleTests
     public void InCombat_AfterVictory_RespectsCustomThreshold()
     {
         var engine = CreateStartedEngine();
+        UseDefaultStatsParty(engine, "Hero");
         engine.SetRetreatHpThreshold(0.6);
 
         var weakEnemy = new Enemy("スライム", 1, 1, 0, 10, 5);
         engine.Session.CurrentEnemy = weakEnemy;
         engine.TransitionTo(new InCombatMode());
 
-        Leader(engine).MaxHp = 100;
         Leader(engine).CurrentHp = 50; // Above default 30%, below custom 60%
 
         engine.Tick(1.0);
@@ -114,13 +121,13 @@ public class AutomationRuleTests
     public void InCombat_AfterVictory_WhenAutoReturnDisabled_ContinuesExploring()
     {
         var engine = CreateStartedEngine();
+        UseDefaultStatsParty(engine, "Hero");
         engine.SetAutoReturnEnabled(false);
 
         var weakEnemy = new Enemy("スライム", 1, 1, 0, 10, 5);
         engine.Session.CurrentEnemy = weakEnemy;
         engine.TransitionTo(new InCombatMode());
 
-        Leader(engine).MaxHp = 100;
         Leader(engine).CurrentHp = 10;
 
         engine.Tick(1.0);
@@ -133,13 +140,13 @@ public class AutomationRuleTests
     public void InCombat_MidCombat_WhenAutoReturnDisabled_DoesNotFlee()
     {
         var engine = CreateStartedEngine();
+        UseDefaultStatsParty(engine, "Hero");
         engine.SetAutoReturnEnabled(false);
 
         var enemy = new Enemy("ゴブリン", 999, 10, 0, 10, 5);
         engine.Session.CurrentEnemy = enemy;
         engine.TransitionTo(new InCombatMode());
 
-        Leader(engine).MaxHp = 100;
         Leader(engine).CurrentHp = 20;
 
         engine.Tick(1.0);
@@ -152,6 +159,7 @@ public class AutomationRuleTests
     public void InCombat_MidCombat_WhenAutoReturnEnabled_FleesAtThreshold()
     {
         var engine = CreateStartedEngine();
+        UseDefaultStatsParty(engine, "Hero");
         engine.SetAutoReturnEnabled(true);
         engine.SetRetreatHpThreshold(0.8);
 
@@ -159,7 +167,6 @@ public class AutomationRuleTests
         engine.Session.CurrentEnemy = enemy;
         engine.TransitionTo(new InCombatMode());
 
-        Leader(engine).MaxHp = 100;
         Leader(engine).CurrentHp = 75;
 
         engine.Tick(1.0);
@@ -172,10 +179,12 @@ public class AutomationRuleTests
     public void InDungeon_RespectsCustomThresholdAndAutoReturnToggle()
     {
         // Find a deterministic seed whose first room is non-combat (roll >= 50)
+        // Advance past initial party stat generation to match StartNewGame(["Hero"], seed: s)
         ulong nonCombatSeed = 0;
         for (ulong s = 1; s < 100; s++)
         {
             var probe = new XoshiroRng(s);
+            AdventurerStatsFactory.Generate(probe);
             if (probe.Next(100) >= 50)
             {
                 nonCombatSeed = s;
@@ -185,17 +194,17 @@ public class AutomationRuleTests
         Assert.NotEqual(0UL, nonCombatSeed);
 
         var retreatEngine = CreateStartedEngine(seed: nonCombatSeed);
+        UseDefaultStatsParty(retreatEngine, "Hero");
         retreatEngine.SetRetreatHpThreshold(0.8);
-        Leader(retreatEngine).MaxHp = 100;
         Leader(retreatEngine).CurrentHp = 70;
         retreatEngine.Tick(1.0);
 
         Assert.Equal(GameState.Returning, retreatEngine.Session.CurrentStateId);
 
         var stayEngine = CreateStartedEngine(seed: nonCombatSeed);
+        UseDefaultStatsParty(stayEngine, "Hero");
         stayEngine.SetRetreatHpThreshold(0.8);
         stayEngine.SetAutoReturnEnabled(false);
-        Leader(stayEngine).MaxHp = 100;
         Leader(stayEngine).CurrentHp = 70;
         stayEngine.Tick(1.0);
 
@@ -206,8 +215,8 @@ public class AutomationRuleTests
     public void InBaseMode_WhenAutoReexpeditionDisabled_StaysAtBaseUntilManualLaunch()
     {
         var engine = CreateStartedEngine();
+        UseDefaultStatsParty(engine, "Hero");
         engine.SetAutoReexpeditionEnabled(false);
-        Leader(engine).MaxHp = 100;
         Leader(engine).CurrentHp = 90;
         engine.TransitionTo(new InBaseMode());
 

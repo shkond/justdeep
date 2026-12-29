@@ -159,4 +159,51 @@ public class UiStateStoreTests
         Assert.Equal(2, notifyCount);
         Assert.Equal(2, store.Current.GameLog.Count);
     }
+
+    [Fact]
+    public void Update_PlayerSnapshotWithDistinctRoleAptitudesArrays_SameContents_DoesNotNotify()
+    {
+        var store = new UiStateStore();
+        var playerId = Guid.NewGuid();
+        var stats = new AdventurerStatsSnapshot(7, 5, 4, 4, 6, 4);
+        var player1 = new PlayerSnapshot(
+            playerId, "Hero", 1, 110, 110, 14, 9, 0, 50,
+            Stats: stats,
+            CarryCapacity: 41.0,
+            AssignedRole: Game.Core.Adventurers.AdventurerRole.Vanguard,
+            AssignedRoleName: "前衛",
+            RecommendedRolesSummary: "前衛(33) / 荷物持ち(33) / 盾(33)",
+            RoleAptitudes:
+            [
+                new RoleAptitudeSnapshot(Game.Core.Adventurers.AdventurerRole.Vanguard, "前衛", 33),
+                new RoleAptitudeSnapshot(Game.Core.Adventurers.AdventurerRole.Porter, "荷物持ち", 33),
+            ]);
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = new[] { player1 }
+        });
+
+        int notifyCount = 0;
+        store.Subscribe(_ => notifyCount++);
+        Assert.Equal(1, notifyCount);
+
+        var player2 = player1 with
+        {
+            RoleAptitudes = new[]
+            {
+                new RoleAptitudeSnapshot(Game.Core.Adventurers.AdventurerRole.Vanguard, "前衛", 33),
+                new RoleAptitudeSnapshot(Game.Core.Adventurers.AdventurerRole.Porter, "荷物持ち", 33),
+            }
+        };
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = new[] { player2 }
+        });
+
+        Assert.Equal(1, notifyCount);
+    }
 }

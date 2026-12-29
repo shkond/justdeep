@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Game.Core;
+using Game.Core.Adventurers;
 using Game.Core.Items;
 using Game.Core.Save;
 using Game.Core.States;
@@ -45,20 +46,17 @@ public class SaveLoadTests
 
         var hero = engine.Session.Party.Members[0];
         hero.Level = 4;
-        hero.MaxHp = 160;
         hero.CurrentHp = 112;
-        hero.Attack = 19;
-        hero.Defense = 11;
         hero.Experience = 42;
         hero.Gold = 321;
-        hero.CarryCapacity = 65.0;
+        hero.AssignedRole = AdventurerRole.Vanguard;
         InventoryService.AddItem(hero.PersonalInventory, "iron_ore", 3, engine.ItemRegistry);
 
         var mage = engine.Session.Party.Members[1];
         mage.Level = 3;
-        mage.MaxHp = 140;
         mage.CurrentHp = 95;
         mage.Gold = 80;
+        mage.AssignedRole = AdventurerRole.Mage;
         InventoryService.AddItem(mage.PersonalInventory, "healing_potion", 2, engine.ItemRegistry);
 
         var stash = engine.Session.GetSharedInventory(InventoryKind.Stash);
@@ -94,8 +92,16 @@ public class SaveLoadTests
     {
         var storage = new InMemorySaveStorage();
         var original = CreateEngineWithState(storage);
-        var originalHeroId = original.Session.Party.Members[0].Id;
-        var originalMageId = original.Session.Party.Members[1].Id;
+        var originalHero = original.Session.Party.Members[0];
+        var originalHeroId = originalHero.Id;
+        var originalHeroStats = originalHero.Stats;
+        var expectedHeroMaxHp = originalHero.MaxHp;
+        var expectedHeroAttack = originalHero.Attack;
+        var expectedHeroDefense = originalHero.Defense;
+        var expectedHeroCarryCapacity = originalHero.CarryCapacity;
+        var originalMage = original.Session.Party.Members[1];
+        var originalMageId = originalMage.Id;
+        var originalMageStats = originalMage.Stats;
         var originalRngState = original.Rng.GetState();
 
         Assert.True(original.SaveGame());
@@ -121,13 +127,15 @@ public class SaveLoadTests
         Assert.Equal(originalHeroId, hero.Id);
         Assert.Equal("Hero", hero.Name);
         Assert.Equal(4, hero.Level);
-        Assert.Equal(160, hero.MaxHp);
+        Assert.Equal(originalHeroStats, hero.Stats);
+        Assert.Equal(AdventurerRole.Vanguard, hero.AssignedRole);
+        Assert.Equal(expectedHeroMaxHp, hero.MaxHp);
         Assert.Equal(112, hero.CurrentHp);
-        Assert.Equal(19, hero.Attack);
-        Assert.Equal(11, hero.Defense);
+        Assert.Equal(expectedHeroAttack, hero.Attack);
+        Assert.Equal(expectedHeroDefense, hero.Defense);
         Assert.Equal(42, hero.Experience);
         Assert.Equal(321, hero.Gold);
-        Assert.Equal(65.0, hero.CarryCapacity);
+        Assert.Equal(expectedHeroCarryCapacity, hero.CarryCapacity);
         Assert.Single(hero.PersonalInventory.Entries);
         Assert.Equal("iron_ore", hero.PersonalInventory.Entries[0].DefinitionId);
         Assert.Equal(3, hero.PersonalInventory.Entries[0].Quantity);
@@ -135,6 +143,8 @@ public class SaveLoadTests
         var mage = restored.Session.Party.Members[1];
         Assert.Equal(originalMageId, mage.Id);
         Assert.Equal("Mage", mage.Name);
+        Assert.Equal(originalMageStats, mage.Stats);
+        Assert.Equal(AdventurerRole.Mage, mage.AssignedRole);
         Assert.Single(mage.PersonalInventory.Entries);
         Assert.Equal("healing_potion", mage.PersonalInventory.Entries[0].DefinitionId);
         Assert.Equal(2, mage.PersonalInventory.Entries[0].Quantity);

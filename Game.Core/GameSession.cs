@@ -1,3 +1,4 @@
+using Game.Core.Adventurers;
 using Game.Core.Base;
 using Game.Core.Items;
 using Game.Core.Save;
@@ -168,6 +169,16 @@ public class GameSession
             Experience = player.Experience,
             Gold = player.Gold,
             CarryCapacity = player.CarryCapacity,
+            Stats = new AdventurerStatsData
+            {
+                STR = player.Stats.STR,
+                DEX = player.Stats.DEX,
+                INT = player.Stats.INT,
+                SEN = player.Stats.SEN,
+                END = player.Stats.END,
+                WIL = player.Stats.WIL,
+            },
+            AssignedRole = player.AssignedRole,
             PersonalInventory = ToContainerData(player.PersonalInventory),
         };
 
@@ -188,16 +199,27 @@ public class GameSession
     private static Player FromPlayerData(PlayerData p, ItemRegistry registry)
     {
         var id = Guid.TryParse(p.Id, out var parsedId) ? parsedId : Guid.NewGuid();
-        var player = new Player(id, p.Name)
+        var stats = p.Stats is not null
+            ? new AdventurerStats
+            {
+                STR = Math.Max(1, p.Stats.STR),
+                DEX = Math.Max(1, p.Stats.DEX),
+                INT = Math.Max(1, p.Stats.INT),
+                SEN = Math.Max(1, p.Stats.SEN),
+                END = Math.Max(1, p.Stats.END),
+                WIL = Math.Max(1, p.Stats.WIL),
+            }
+            : AdventurerStats.Default;
+
+        AdventurerRole? assignedRole = p.AssignedRole.HasValue && Enum.IsDefined(p.AssignedRole.Value)
+            ? p.AssignedRole.Value
+            : null;
+
+        var player = new Player(id, p.Name, stats, assignedRole)
         {
-            Level = p.Level,
-            MaxHp = p.MaxHp,
-            CurrentHp = p.CurrentHp,
-            Attack = p.Attack,
-            Defense = p.Defense,
+            Level = Math.Max(1, p.Level),
             Experience = p.Experience,
             Gold = p.Gold,
-            CarryCapacity = p.CarryCapacity,
         };
 
         // Resilience for broken/incomplete saves:
@@ -227,6 +249,9 @@ public class GameSession
                 player.Equip(instance, registry);
             }
         }
+
+        // Clamp HP after restoring equipment so accessory HP bonuses are preserved
+        player.CurrentHp = Math.Clamp(p.CurrentHp, 0, player.TotalMaxHp);
 
         return player;
     }
