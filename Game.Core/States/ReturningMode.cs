@@ -24,6 +24,12 @@ public class ReturningMode : IGameMode
     }
 
     /// <summary>
+    /// Create a returning mode with time proportional to floor depth and facility bonuses.
+    /// </summary>
+    public static ReturningMode CreateForSession(GameSession session)
+        => new(Math.Max(0.5, session.CurrentFloor * 2.0 * session.Facilities.ReturnTimeMultiplier));
+
+    /// <summary>
     /// Restore from save data.
     /// </summary>
     public ReturningMode(double remainingTime)

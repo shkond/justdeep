@@ -1,5 +1,8 @@
+using Game.Core.Base;
+using Game.Core.Crafting;
 using Game.Core.Items;
 using Game.Core.Save;
+using Game.Core.Shop;
 using Game.Core.States;
 
 namespace Game.Core;
@@ -10,12 +13,15 @@ namespace Game.Core;
 /// </summary>
 public class GameEngine
 {
+    public const int HireMemberGoldCost = 50;
+
     public GameSession Session { get; private set; }
     public IGameMode CurrentMode { get; private set; }
     public List<IGameComponent> Components { get; } = [];
     public XoshiroRng Rng { get; private set; }
     public ulong RunSeed { get; private set; }
     public ItemRegistry ItemRegistry { get; private set; }
+    public CraftingRegistry CraftingRegistry { get; private set; }
 
     public GameEngine()
     {
@@ -23,6 +29,7 @@ public class GameEngine
         Session = new GameSession(new Party([new Player("冒険者")]));
         Rng = new XoshiroRng(0);
         ItemRegistry = ItemRegistry.CreateDefault();
+        CraftingRegistry = CraftingRegistry.CreateDefault();
         CurrentMode = new InDungeonMode(); // Placeholder, not entered yet
     }
 
@@ -48,6 +55,7 @@ public class GameEngine
         RunSeed = seed ?? (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Rng = new XoshiroRng(RunSeed);
         ItemRegistry = ItemRegistry.CreateDefault();
+        CraftingRegistry = CraftingRegistry.CreateDefault();
 
         var party = new Party(names.Select(name => new Player(name)));
 
@@ -106,29 +114,575 @@ public class GameEngine
         newMode.Enter(Session, this);
     }
 
+    // ══════════════════════════════════════════════
+    //  Items & Equipment
+    // ══════════════════════════════════════════════
+
     /// <summary>
-    /// Use a potion (player action, available in any active state).
+    /// Use a healing potion. Consumes from inventory (or stash in base) when owned;
+    /// otherwise falls back to purchasing via ItemRegistry definition price.
     /// </summary>
     public void UsePotion(Guid playerId)
     {
-        var player = Session.Party.FindById(playerId);
+        const string potionId = "healing_potion";
+        var player = FindEditablePlayer(playerId);
         if (player is null)
         {
             Session.AddToLog("対象の冒険者が見つかりません。ポーション使用に失敗した。");
             return;
         }
 
-        int potionCost = 30;
+        var hasInPersonal = InventoryService.CountItem(player.PersonalInventory, potionId) > 0;
+        var hasInStash = Session.CurrentStateId == GameState.InBase
+            && InventoryService.CountItem(Session.GetSharedInventory(InventoryKind.Stash), potionId) > 0;
+
+        if (hasInPersonal || hasInStash)
+        {
+            UseConsumable(playerId, potionId);
+            return;
+        }
+
+        var def = ItemRegistry.Get(potionId);
+        if (def?.ConsumableData?.Effect is null)
+        {
+            Session.AddToLog("回復ポーションの定義が見つかりません。");
+            return;
+        }
+
+        var effect = def.ConsumableData.Effect;
+        if (!effect.CanApply(player))
+        {
+            Session.AddToLog($"{player.Name}は現在ポーションを使用できない。");
+            return;
+        }
+
+        int potionCost = def.BasePrice;
         if (player.SpendGold(potionCost))
         {
-            int healAmount = 50;
-            player.Heal(healAmount);
-            Session.AddToLog($"{player.Name}はポーションを使用！ HP {healAmount} 回復！（-{potionCost} ゴールド）");
+            int hpBefore = player.CurrentHp;
+            effect.Apply(player);
+            int healed = player.CurrentHp - hpBefore;
+            Session.AddToLog($"{player.Name}は{def.Name}を購入して使用！ HP {healed} 回復！（-{potionCost} ゴールド）");
         }
         else
         {
             Session.AddToLog($"{player.Name}のゴールドが足りません！");
         }
+    }
+
+    /// <summary>
+    /// Use a consumable item from personal inventory (or stash when at base).
+    /// </summary>
+    public bool UseConsumable(Guid playerId, string definitionId)
+    {
+        var player = FindEditablePlayer(playerId);
+        if (player is null)
+        {
+            Session.AddToLog("対象の冒険者が見つかりません。");
+            return false;
+        }
+
+        var def = ItemRegistry.Get(definitionId);
+        if (def is null || def.Category != ItemCategory.Consumable || def.ConsumableData?.Effect is null)
+        {
+            Session.AddToLog($"アイテム '{definitionId}' は使用できない。");
+            return false;
+        }
+
+        var effect = def.ConsumableData.Effect;
+        if (!effect.CanApply(player))
+        {
+            Session.AddToLog($"{player.Name}には今{def.Name}を使用できない。");
+            return false;
+        }
+
+        InventoryContainer? source = null;
+        if (InventoryService.CountItem(player.PersonalInventory, definitionId) > 0)
+        {
+            source = player.PersonalInventory;
+        }
+        else if (Session.CurrentStateId == GameState.InBase
+            && InventoryService.CountItem(Session.GetSharedInventory(InventoryKind.Stash), definitionId) > 0)
+        {
+            source = Session.GetSharedInventory(InventoryKind.Stash);
+        }
+
+        if (source is null || !InventoryService.TryTakeOneInstance(source, definitionId, out _))
+        {
+            Session.AddToLog($"{def.Name}を所持していません。");
+            return false;
+        }
+
+        int hpBefore = player.CurrentHp;
+        effect.Apply(player);
+        int healed = player.CurrentHp - hpBefore;
+        Session.AddToLog($"{player.Name}は{def.Name}を使用した！（HP +{healed}）");
+        return true;
+    }
+
+    /// <summary>
+    /// Equip an item from personal inventory (or stash when at base).
+    /// Any previously equipped item is returned to stash (in base) or personal inventory.
+    /// </summary>
+    public bool EquipItem(Guid playerId, string definitionId)
+    {
+        var player = FindEditablePlayer(playerId);
+        if (player is null)
+        {
+            Session.AddToLog("対象の冒険者が見つかりません。");
+            return false;
+        }
+
+        var def = ItemRegistry.Get(definitionId);
+        if (def is null || !player.CanEquip(def))
+        {
+            Session.AddToLog($"{player.Name}は '{definitionId}' を装備できない。");
+            return false;
+        }
+
+        InventoryContainer? source = null;
+        if (InventoryService.CountItem(player.PersonalInventory, definitionId) > 0)
+        {
+            source = player.PersonalInventory;
+        }
+        else if (Session.CurrentStateId == GameState.InBase
+            && InventoryService.CountItem(Session.GetSharedInventory(InventoryKind.Stash), definitionId) > 0)
+        {
+            source = Session.GetSharedInventory(InventoryKind.Stash);
+        }
+
+        if (source is null || !InventoryService.TryTakeOneInstance(source, definitionId, out var instance) || instance is null)
+        {
+            Session.AddToLog($"{def.Name}を所持していません。");
+            return false;
+        }
+
+        var previous = player.Equip(instance, ItemRegistry);
+        if (previous is not null)
+        {
+            ReturnUnequippedItem(player, previous);
+        }
+
+        var upgradeSuffix = instance.UpgradeLevel > 0 ? $" +{instance.UpgradeLevel}" : "";
+        Session.AddToLog($"{player.Name}は{def.Name}{upgradeSuffix}を装備した。");
+        return true;
+    }
+
+    /// <summary>
+    /// Unequip an item from the given slot and store it in stash (in base) or personal inventory.
+    /// </summary>
+    public bool UnequipItem(Guid playerId, EquipmentSlot slot)
+    {
+        var player = FindEditablePlayer(playerId);
+        if (player is null)
+        {
+            Session.AddToLog("対象の冒険者が見つかりません。");
+            return false;
+        }
+
+        if (!player.Equipment.TryGetValue(slot, out var current) || current is null)
+        {
+            return false;
+        }
+
+        var removed = player.Unequip(slot);
+        if (removed is null) return false;
+
+        ReturnUnequippedItem(player, removed);
+        var def = ItemRegistry.Get(removed.DefinitionId);
+        Session.AddToLog($"{player.Name}は{def?.Name ?? removed.DefinitionId}を外した。");
+        return true;
+    }
+
+    // ══════════════════════════════════════════════
+    //  Shop
+    // ══════════════════════════════════════════════
+
+    /// <summary>
+    /// Purchase items from the currently open dungeon shop.
+    /// </summary>
+    public bool BuyShopItem(string definitionId, int quantity = 1, Guid? buyerPlayerId = null)
+    {
+        if (Session.CurrentStateId != GameState.Shopping || quantity <= 0)
+        {
+            return false;
+        }
+
+        var stockItem = Session.CurrentShopStock.FirstOrDefault(s => s.DefinitionId == definitionId);
+        if (stockItem is null || stockItem.Stock < quantity)
+        {
+            Session.AddToLog("その商品は在庫が足りません。");
+            return false;
+        }
+
+        var def = ItemRegistry.Get(definitionId);
+        if (def is null)
+        {
+            Session.AddToLog("不明なアイテムです。");
+            return false;
+        }
+
+        var buyer = (buyerPlayerId.HasValue ? Session.Party.FindById(buyerPlayerId.Value) : null)
+            ?? Session.Party.Members[0];
+
+        if (!InventoryService.CanAdd(buyer.PersonalInventory, definitionId, quantity, ItemRegistry))
+        {
+            Session.AddToLog($"{buyer.Name}の所持重量が上限を超えます。");
+            return false;
+        }
+
+        int totalPrice = stockItem.Price * quantity;
+        bool paid = buyer.Gold >= totalPrice
+            ? buyer.SpendGold(totalPrice)
+            : Session.Party.SpendGold(totalPrice);
+
+        if (!paid)
+        {
+            Session.AddToLog($"ゴールドが足りません！（必要: {totalPrice}）");
+            return false;
+        }
+
+        var addResult = InventoryService.AddItem(buyer.PersonalInventory, definitionId, quantity, ItemRegistry);
+        if (!addResult.Success)
+        {
+            buyer.AddGold(totalPrice);
+            Session.AddToLog($"購入に失敗した: {addResult.FailureReason}");
+            return false;
+        }
+
+        stockItem.Stock -= quantity;
+        Session.AddToLog($"{buyer.Name}は{def.Name}x{quantity}を購入した！（-{totalPrice} ゴールド）");
+        return true;
+    }
+
+    /// <summary>
+    /// Leave the shop and return to dungeon exploration (or retreat if HP is critical).
+    /// </summary>
+    public void LeaveShop()
+    {
+        if (Session.CurrentStateId != GameState.Shopping) return;
+
+        Session.AddToLog("ショップを出た。");
+        if (Session.Party.ShouldRetreat)
+        {
+            Session.AddToLog("HP危険！ 撤退を開始する！");
+            TransitionTo(ReturningMode.CreateForSession(Session));
+        }
+        else
+        {
+            TransitionTo(new InDungeonMode());
+        }
+    }
+
+    // ══════════════════════════════════════════════
+    //  Base: Crafting & Enhancement
+    // ══════════════════════════════════════════════
+
+    /// <summary>
+    /// Total quantity of an item accessible from base (stash + party inventories).
+    /// </summary>
+    public int GetAvailableBaseItemCount(string definitionId)
+    {
+        var stashCount = InventoryService.CountItem(Session.GetSharedInventory(InventoryKind.Stash), definitionId);
+        var partyCount = Session.Party.Members.Sum(m => InventoryService.CountItem(m.PersonalInventory, definitionId));
+        return stashCount + partyCount;
+    }
+
+    /// <summary>
+    /// Craft an item using a registered recipe. Valid only in InBase state.
+    /// </summary>
+    public bool CraftItem(string recipeId)
+    {
+        if (Session.CurrentStateId != GameState.InBase)
+        {
+            return false;
+        }
+
+        var recipe = CraftingRegistry.Get(recipeId);
+        if (recipe is null)
+        {
+            Session.AddToLog("レシピが見つかりません。");
+            return false;
+        }
+
+        foreach (var ingredient in recipe.Ingredients)
+        {
+            if (GetAvailableBaseItemCount(ingredient.DefinitionId) < ingredient.Quantity)
+            {
+                var ingDef = ItemRegistry.Get(ingredient.DefinitionId);
+                Session.AddToLog($"素材が足りません: {ingDef?.Name ?? ingredient.DefinitionId} x{ingredient.Quantity}");
+                return false;
+            }
+        }
+
+        if (Session.Party.TotalGold < recipe.GoldCost)
+        {
+            Session.AddToLog($"ゴールドが足りません！（必要: {recipe.GoldCost}）");
+            return false;
+        }
+
+        var outputDef = ItemRegistry.Get(recipe.OutputDefinitionId);
+        if (outputDef is null)
+        {
+            Session.AddToLog("生成対象のアイテム定義が見つかりません。");
+            return false;
+        }
+
+        foreach (var ingredient in recipe.Ingredients)
+        {
+            ConsumeBaseItems(ingredient.DefinitionId, ingredient.Quantity);
+        }
+
+        if (recipe.GoldCost > 0)
+        {
+            Session.Party.SpendGold(recipe.GoldCost);
+        }
+
+        InventoryService.AddItem(
+            Session.GetSharedInventory(InventoryKind.Stash),
+            recipe.OutputDefinitionId,
+            recipe.OutputQuantity,
+            ItemRegistry);
+
+        Session.AddToLog($"加工成功！ {outputDef.Name}x{recipe.OutputQuantity} を作成した。");
+        return true;
+    }
+
+    /// <summary>
+    /// Enhance an equipped item on a party or reserve member. Valid only in InBase state.
+    /// </summary>
+    public bool EnhanceEquippedItem(Guid playerId, EquipmentSlot slot)
+    {
+        if (Session.CurrentStateId != GameState.InBase)
+        {
+            return false;
+        }
+
+        var player = FindEditablePlayer(playerId);
+        if (player is null || !player.Equipment.TryGetValue(slot, out var item) || item is null)
+        {
+            Session.AddToLog("強化対象の装備が見つかりません。");
+            return false;
+        }
+
+        var def = ItemRegistry.Get(item.DefinitionId);
+        if (def is null || def.Category != ItemCategory.Equipment)
+        {
+            return false;
+        }
+
+        return TryEnhanceInstance(item, $"{player.Name}の{def.Name}");
+    }
+
+    /// <summary>
+    /// Enhance an equipment item stored in Stash. Valid only in InBase state.
+    /// </summary>
+    public bool EnhanceStashEquipment(string definitionId)
+    {
+        if (Session.CurrentStateId != GameState.InBase)
+        {
+            return false;
+        }
+
+        var def = ItemRegistry.Get(definitionId);
+        if (def is null || def.Category != ItemCategory.Equipment)
+        {
+            return false;
+        }
+
+        var stash = Session.GetSharedInventory(InventoryKind.Stash);
+        var entry = stash.Entries
+            .Where(e => e.DefinitionId == definitionId && e.Quantity > 0)
+            .OrderByDescending(e => e.Item.UpgradeLevel)
+            .FirstOrDefault();
+
+        if (entry is null)
+        {
+            Session.AddToLog("倉庫に強化対象の装備がありません。");
+            return false;
+        }
+
+        if (entry.Quantity > 1)
+        {
+            int oreCost = 1 + entry.Item.UpgradeLevel;
+            int goldCost = 30 * (1 + entry.Item.UpgradeLevel);
+            if (!CanPayEnhancement(oreCost, goldCost))
+            {
+                return false;
+            }
+
+            ConsumeBaseItems(BaseFacilities.UpgradeMaterialId, oreCost);
+            Session.Party.SpendGold(goldCost);
+
+            entry.Quantity -= 1;
+            var upgraded = new ItemInstance(entry.DefinitionId, 1, entry.Item.UpgradeLevel + 1);
+            stash.Entries.Add(new InventoryEntry(upgraded));
+            Session.AddToLog($"倉庫の{def.Name}を +{upgraded.UpgradeLevel} に強化した！（-{oreCost} 鉄鉱石, -{goldCost} G）");
+            return true;
+        }
+
+        return TryEnhanceInstance(entry.Item, $"倉庫の{def.Name}");
+    }
+
+    // ══════════════════════════════════════════════
+    //  Base: Hiring & Party Formation
+    // ══════════════════════════════════════════════
+
+    /// <summary>
+    /// Hire a new adventurer into ReserveMembers. Valid only in InBase state.
+    /// </summary>
+    public bool HireMember(string name)
+    {
+        if (Session.CurrentStateId != GameState.InBase)
+        {
+            return false;
+        }
+
+        var trimmedName = name?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(trimmedName))
+        {
+            Session.AddToLog("雇用する冒険者の名前を入力してください。");
+            return false;
+        }
+
+        if (!Session.Party.SpendGold(HireMemberGoldCost))
+        {
+            Session.AddToLog($"雇用費が足りません！（必要: {HireMemberGoldCost} ゴールド）");
+            return false;
+        }
+
+        var recruit = new Player(trimmedName) { Gold = 0 };
+        Session.ReserveMembers.Add(recruit);
+        Session.AddToLog($"新たな冒険者 {trimmedName} を雇用した！（-{HireMemberGoldCost} ゴールド）");
+        return true;
+    }
+
+    /// <summary>
+    /// Move a reserve adventurer into the active expedition party. Valid only in InBase state.
+    /// </summary>
+    public bool AddToParty(Guid reservePlayerId)
+    {
+        if (Session.CurrentStateId != GameState.InBase)
+        {
+            return false;
+        }
+
+        var index = Session.ReserveMembers.FindIndex(p => p.Id == reservePlayerId);
+        if (index < 0)
+        {
+            return false;
+        }
+
+        var member = Session.ReserveMembers[index];
+        if (!Session.Party.AddMember(member))
+        {
+            Session.AddToLog($"パーティ上限（{Party.MaxMembers}人）に達しているため編成できません。");
+            return false;
+        }
+
+        Session.ReserveMembers.RemoveAt(index);
+        Session.AddToLog($"{member.Name}を遠征パーティに編入した。");
+        return true;
+    }
+
+    /// <summary>
+    /// Move an active party member back to ReserveMembers. Valid only in InBase state.
+    /// </summary>
+    public bool RemoveFromParty(Guid partyPlayerId)
+    {
+        if (Session.CurrentStateId != GameState.InBase)
+        {
+            return false;
+        }
+
+        if (!Session.Party.RemoveMember(partyPlayerId, out var removed) || removed is null)
+        {
+            Session.AddToLog("パーティを0人にすることはできません。");
+            return false;
+        }
+
+        Session.ReserveMembers.Add(removed);
+        Session.AddToLog($"{removed.Name}を待機メンバーへ移した。");
+        return true;
+    }
+
+    /// <summary>
+    /// Swap an active party member with a reserve member. Valid only in InBase state.
+    /// </summary>
+    public bool SwapPartyMember(Guid partyPlayerId, Guid reservePlayerId)
+    {
+        if (Session.CurrentStateId != GameState.InBase)
+        {
+            return false;
+        }
+
+        var reserveIndex = Session.ReserveMembers.FindIndex(p => p.Id == reservePlayerId);
+        if (reserveIndex < 0)
+        {
+            return false;
+        }
+
+        var incoming = Session.ReserveMembers[reserveIndex];
+        if (!Session.Party.SwapMember(partyPlayerId, incoming, out var outgoing) || outgoing is null)
+        {
+            return false;
+        }
+
+        Session.ReserveMembers[reserveIndex] = outgoing;
+        Session.AddToLog($"{outgoing.Name}と{incoming.Name}を交代した。");
+        return true;
+    }
+
+    // ══════════════════════════════════════════════
+    //  Base: Facilities & Expedition Control
+    // ══════════════════════════════════════════════
+
+    /// <summary>
+    /// Upgrade a base facility for permanent bonuses. Valid only in InBase state.
+    /// </summary>
+    public bool UpgradeFacility(FacilityType facilityType)
+    {
+        if (Session.CurrentStateId != GameState.InBase)
+        {
+            return false;
+        }
+
+        if (!Session.Facilities.CanUpgrade(facilityType))
+        {
+            Session.AddToLog($"{BaseFacilities.GetDisplayName(facilityType)}は最大レベルです。");
+            return false;
+        }
+
+        int goldCost = Session.Facilities.GetUpgradeGoldCost(facilityType);
+        int materialCost = Session.Facilities.GetUpgradeMaterialCost(facilityType);
+
+        if (GetAvailableBaseItemCount(BaseFacilities.UpgradeMaterialId) < materialCost)
+        {
+            Session.AddToLog($"施設強化の素材が足りません！（必要: 鉄鉱石 x{materialCost}）");
+            return false;
+        }
+
+        if (Session.Party.TotalGold < goldCost)
+        {
+            Session.AddToLog($"施設強化のゴールドが足りません！（必要: {goldCost}）");
+            return false;
+        }
+
+        ConsumeBaseItems(BaseFacilities.UpgradeMaterialId, materialCost);
+        Session.Party.SpendGold(goldCost);
+
+        int nextLevel = Session.Facilities.GetLevel(facilityType) + 1;
+        Session.Facilities.SetLevel(facilityType, nextLevel);
+        Session.AddToLog($"{BaseFacilities.GetDisplayName(facilityType)}を Lv.{nextLevel} に強化した！（-{materialCost} 鉄鉱石, -{goldCost} G）");
+        return true;
+    }
+
+    /// <summary>
+    /// Toggle whether the party automatically relaunches an expedition after full recovery at base.
+    /// </summary>
+    public void SetAutoRelaunchInBase(bool enabled)
+    {
+        Session.AutoRelaunchInBase = enabled;
     }
 
     /// <summary>
@@ -172,12 +726,13 @@ public class GameEngine
     {
         RunSeed = data.RunSeed;
         Rng = XoshiroRng.FromState(data.RngState);
-        Session = GameSession.FromSnapshot(data.SessionState);
+        Session = GameSession.FromSnapshot(data.SessionState, ItemRegistry);
 
         // Restore mode from polymorphic DTO
         CurrentMode = data.ModeState switch
         {
             InCombatModeData combat => RestoreCombatMode(combat),
+            ShoppingModeData shopping => RestoreShoppingMode(shopping),
             ReturningModeData returning => RestoreReturningMode(returning),
             InBaseModeData inBase => RestoreInBaseMode(inBase),
             InDungeonModeData dungeon => RestoreInDungeonMode(dungeon),
@@ -185,6 +740,93 @@ public class GameEngine
         };
 
         Session.CurrentStateId = CurrentMode.ModeId;
+    }
+
+    // ── Private helpers ──
+
+    private Player? FindEditablePlayer(Guid playerId)
+    {
+        var active = Session.Party.FindById(playerId);
+        if (active is not null) return active;
+
+        return Session.CurrentStateId == GameState.InBase
+            ? Session.ReserveMembers.FirstOrDefault(p => p.Id == playerId)
+            : null;
+    }
+
+    private void ReturnUnequippedItem(Player player, ItemInstance item)
+    {
+        var stash = Session.GetSharedInventory(InventoryKind.Stash);
+        if (Session.CurrentStateId == GameState.InBase)
+        {
+            InventoryService.AddInstance(stash, item, ItemRegistry);
+            return;
+        }
+
+        var result = InventoryService.AddInstance(player.PersonalInventory, item, ItemRegistry);
+        if (!result.Success)
+        {
+            InventoryService.AddInstance(stash, item, ItemRegistry);
+        }
+    }
+
+    private void ConsumeBaseItems(string definitionId, int quantity)
+    {
+        int remaining = quantity;
+        if (remaining <= 0) return;
+
+        var stash = Session.GetSharedInventory(InventoryKind.Stash);
+        int fromStash = Math.Min(remaining, InventoryService.CountItem(stash, definitionId));
+        if (fromStash > 0)
+        {
+            InventoryService.RemoveItem(stash, definitionId, fromStash);
+            remaining -= fromStash;
+        }
+
+        foreach (var member in Session.Party.Members)
+        {
+            if (remaining <= 0) break;
+            int fromMember = Math.Min(remaining, InventoryService.CountItem(member.PersonalInventory, definitionId));
+            if (fromMember > 0)
+            {
+                InventoryService.RemoveItem(member.PersonalInventory, definitionId, fromMember);
+                remaining -= fromMember;
+            }
+        }
+    }
+
+    private bool CanPayEnhancement(int oreCost, int goldCost)
+    {
+        if (GetAvailableBaseItemCount(BaseFacilities.UpgradeMaterialId) < oreCost)
+        {
+            Session.AddToLog($"強化素材が足りません！（必要: 鉄鉱石 x{oreCost}）");
+            return false;
+        }
+
+        if (Session.Party.TotalGold < goldCost)
+        {
+            Session.AddToLog($"強化費用が足りません！（必要: {goldCost} ゴールド）");
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool TryEnhanceInstance(ItemInstance item, string label)
+    {
+        int oreCost = 1 + item.UpgradeLevel;
+        int goldCost = 30 * (1 + item.UpgradeLevel);
+
+        if (!CanPayEnhancement(oreCost, goldCost))
+        {
+            return false;
+        }
+
+        ConsumeBaseItems(BaseFacilities.UpgradeMaterialId, oreCost);
+        Session.Party.SpendGold(goldCost);
+        item.UpgradeLevel++;
+        Session.AddToLog($"{label}を +{item.UpgradeLevel} に強化した！（-{oreCost} 鉄鉱石, -{goldCost} G）");
+        return true;
     }
 
     // ── Restore helpers ──
@@ -208,6 +850,15 @@ public class GameEngine
         }
 
         return mode;
+    }
+
+    private ShoppingMode RestoreShoppingMode(ShoppingModeData data)
+    {
+        Session.CurrentShopStock = data.Stock
+            .Select(s => new ShopStockItem(s.DefinitionId, s.Price, s.Stock))
+            .ToList();
+
+        return new ShoppingMode { ActionTimer = data.ActionTimer };
     }
 
     private static ReturningMode RestoreReturningMode(ReturningModeData data)

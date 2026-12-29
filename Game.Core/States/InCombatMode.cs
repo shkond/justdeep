@@ -46,7 +46,8 @@ public class InCombatMode : IGameMode
         // Party attacks
         foreach (var combatant in combatants)
         {
-            int damage = Math.Max(1, combatant.Attack - enemy.Defense);
+            int effectiveAttack = combatant.TotalAttack + session.Facilities.CombatAttackBonus;
+            int damage = Math.Max(1, effectiveAttack - enemy.Defense);
             damage += engine.Rng.Next(-2, 3);
             damage = Math.Max(1, damage);
 
@@ -63,11 +64,12 @@ public class InCombatMode : IGameMode
         var incomingTarget = session.Party.SelectIncomingTarget(engine.Rng);
 
         // Enemy counterattack
-        int enemyDamage = Math.Max(1, enemy.Attack - incomingTarget.Defense);
+        int effectiveDefense = incomingTarget.TotalDefense + session.Facilities.CombatDefenseBonus;
+        int enemyDamage = Math.Max(1, enemy.Attack - effectiveDefense);
         enemyDamage += engine.Rng.Next(-2, 3);
         enemyDamage = Math.Max(1, enemyDamage);
 
-        incomingTarget.TakeDamage(enemyDamage);
+        incomingTarget.TakeDamage(Math.Max(1, enemyDamage - session.Facilities.CombatDefenseBonus));
         session.AddToLog($"{enemy.Name}の攻撃！ {incomingTarget.Name}に{enemyDamage}ダメージ！");
 
         if (session.Party.AllDown)
@@ -82,7 +84,7 @@ public class InCombatMode : IGameMode
             session.AddToLog("HP危険！ 戦闘を離脱して撤退を開始する！");
             session.CurrentEnemy = null;
             _enemy = null;
-            engine.TransitionTo(new ReturningMode(session.CurrentFloor));
+            engine.TransitionTo(ReturningMode.CreateForSession(session));
         }
     }
 
@@ -123,7 +125,7 @@ public class InCombatMode : IGameMode
         if (session.Party.ShouldRetreat)
         {
             session.AddToLog("HP危険！ 撤退を開始する！");
-            engine.TransitionTo(new ReturningMode(session.CurrentFloor));
+            engine.TransitionTo(ReturningMode.CreateForSession(session));
         }
         else
         {

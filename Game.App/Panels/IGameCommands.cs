@@ -1,4 +1,6 @@
 using System;
+using Game.Core.Base;
+using Game.Core.Items;
 
 namespace Game.App.Panels;
 
@@ -12,4 +14,21 @@ public interface IGameCommands
     void StartGame();
     void UsePotion(Guid playerId);
     void LaunchExpedition();
+
+    void EquipItem(Guid playerId, string definitionId);
+    void UnequipItem(Guid playerId, EquipmentSlot slot);
+
+    void BuyShopItem(string definitionId, int quantity = 1);
+    void LeaveShop();
+
+    void CraftItem(string recipeId);
+    void EnhanceEquippedItem(Guid playerId, EquipmentSlot slot);
+
+    void HireMember(string name);
+    void AddToParty(Guid reservePlayerId);
+    void RemoveFromParty(Guid partyPlayerId);
+    void SwapPartyMember(Guid partyPlayerId, Guid reservePlayerId);
+
+    void UpgradeFacility(FacilityType facilityType);
+    void SetAutoRelaunchInBase(bool enabled);
 }

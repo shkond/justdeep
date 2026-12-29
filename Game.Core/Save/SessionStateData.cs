@@ -1,3 +1,4 @@
+using Game.Core.Base;
 using Game.Core.Items;
 
 namespace Game.Core.Save;
@@ -9,6 +10,7 @@ namespace Game.Core.Save;
 public class SessionStateData
 {
     public List<PlayerData> Players { get; set; } = [];
+    public List<PlayerData> ReservePlayers { get; set; } = [];
 
     public int CurrentFloor { get; set; }
     public int RoomsExplored { get; set; }
@@ -16,6 +18,10 @@ public class SessionStateData
 
     // ── Shared inventories only (Stash / Loot) ──
     public List<InventoryContainerData> SharedInventories { get; set; } = [];
+
+    // ── Base progression ──
+    public Dictionary<FacilityType, int> FacilityLevels { get; set; } = [];
+    public bool AutoRelaunchInBase { get; set; } = true;
 }
 
 /// <summary>
@@ -35,4 +41,5 @@ public class InventoryEntryData
 {
     public string DefinitionId { get; set; } = "";
     public int Quantity { get; set; }
+    public int UpgradeLevel { get; set; }
 }

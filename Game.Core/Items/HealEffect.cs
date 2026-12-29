@@ -14,7 +14,7 @@ public class HealEffect : IItemEffect
     }
 
     public bool CanApply(Player player)
-        => player.IsAlive && player.CurrentHp < player.MaxHp;
+        => player.IsAlive && player.CurrentHp < player.TotalMaxHp;
 
     public void Apply(Player player)
         => player.Heal(Amount);

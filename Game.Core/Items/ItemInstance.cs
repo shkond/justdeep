@@ -9,15 +9,17 @@ public class ItemInstance
 {
     public string DefinitionId { get; }
     public int Quantity { get; set; }
+    public int UpgradeLevel { get; set; }
 
     // ── Future extensions ──
     // public int? Durability { get; set; }
     // public ItemQuality Quality { get; set; }
     // public List<RandomModifier> Modifiers { get; set; }
 
-    public ItemInstance(string definitionId, int quantity = 1)
+    public ItemInstance(string definitionId, int quantity = 1, int upgradeLevel = 0)
     {
         DefinitionId = definitionId;
         Quantity = quantity;
+        UpgradeLevel = upgradeLevel;
     }
 }

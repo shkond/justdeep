@@ -2,6 +2,9 @@ using Game.App.Panels;
 using Game.Core;
 using Xunit;
 
+using Game.Core.Base;
+using Game.Core.Items;
+
 namespace Game.App.Tests;
 
 /// <summary>
@@ -13,6 +16,18 @@ public class StubGameCommands : IGameCommands
     public int UsePotionCallCount { get; private set; }
     public int LaunchExpeditionCallCount { get; private set; }
     public List<Guid> UsePotionTargets { get; } = [];
+    public List<(Guid PlayerId, string DefId)> EquipCalls { get; } = [];
+    public List<(Guid PlayerId, EquipmentSlot Slot)> UnequipCalls { get; } = [];
+    public List<(string DefId, int Quantity)> BuyCalls { get; } = [];
+    public int LeaveShopCallCount { get; private set; }
+    public List<string> CraftCalls { get; } = [];
+    public List<(Guid PlayerId, EquipmentSlot Slot)> EnhanceCalls { get; } = [];
+    public List<string> HireCalls { get; } = [];
+    public List<Guid> AddToPartyCalls { get; } = [];
+    public List<Guid> RemoveFromPartyCalls { get; } = [];
+    public List<(Guid PartyId, Guid ReserveId)> SwapCalls { get; } = [];
+    public List<FacilityType> UpgradeFacilityCalls { get; } = [];
+    public List<bool> AutoRelaunchCalls { get; } = [];
 
     public void StartGame() => StartGameCallCount++;
     public void UsePotion(Guid playerId)
@@ -22,6 +37,18 @@ public class StubGameCommands : IGameCommands
     }
 
     public void LaunchExpedition() => LaunchExpeditionCallCount++;
+    public void EquipItem(Guid playerId, string definitionId) => EquipCalls.Add((playerId, definitionId));
+    public void UnequipItem(Guid playerId, EquipmentSlot slot) => UnequipCalls.Add((playerId, slot));
+    public void BuyShopItem(string definitionId, int quantity = 1) => BuyCalls.Add((definitionId, quantity));
+    public void LeaveShop() => LeaveShopCallCount++;
+    public void CraftItem(string recipeId) => CraftCalls.Add(recipeId);
+    public void EnhanceEquippedItem(Guid playerId, EquipmentSlot slot) => EnhanceCalls.Add((playerId, slot));
+    public void HireMember(string name) => HireCalls.Add(name);
+    public void AddToParty(Guid reservePlayerId) => AddToPartyCalls.Add(reservePlayerId);
+    public void RemoveFromParty(Guid partyPlayerId) => RemoveFromPartyCalls.Add(partyPlayerId);
+    public void SwapPartyMember(Guid partyPlayerId, Guid reservePlayerId) => SwapCalls.Add((partyPlayerId, reservePlayerId));
+    public void UpgradeFacility(FacilityType facilityType) => UpgradeFacilityCalls.Add(facilityType);
+    public void SetAutoRelaunchInBase(bool enabled) => AutoRelaunchCalls.Add(enabled);
 }
 
 public class PanelViewModelTests
@@ -299,5 +326,134 @@ public class PanelViewModelTests
 
         // Initial state has empty log
         Assert.Equal("", vm.ActionLog);
+    }
+
+    // ══════════════════════════════════════════════
+    //  ShopPanelViewModel
+    // ══════════════════════════════════════════════
+
+    [Theory]
+    [InlineData(GameState.Shopping, true)]
+    [InlineData(GameState.InDungeon, false)]
+    [InlineData(GameState.InBase, false)]
+    public void Shop_VisibilityByMode(GameState mode, bool expected)
+    {
+        var store = new UiStateStore();
+        var vm = new ShopPanelViewModel(store, new StubGameCommands());
+
+        store.Update(MakeState(mode));
+
+        Assert.Equal(expected, vm.IsVisible);
+    }
+
+    [Fact]
+    public void Shop_BuyAndLeave_InvokeCommands()
+    {
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var vm = new ShopPanelViewModel(store, commands);
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.Shopping,
+            Players = [MakePlayer(gold: 100)],
+            PartyTotalGold = 100,
+            ShopItems =
+            [
+                new ShopItemSnapshot("healing_potion", "回復ポーション", "HP50回復", 30, 5, CanBuy: true),
+                new ShopItemSnapshot("iron_sword", "鉄の剣", "標準的な剣", 120, 1, CanBuy: false)
+            ]
+        });
+
+        Assert.Equal(2, vm.Items.Count);
+        Assert.Contains("100G", vm.GoldText);
+
+        vm.Items[0].BuyCommand.Execute(null);
+        Assert.Single(commands.BuyCalls);
+        Assert.Equal(("healing_potion", 1), commands.BuyCalls[0]);
+        Assert.False(vm.Items[1].BuyCommand.CanExecute(null));
+
+        vm.LeaveShopCommand.Execute(null);
+        Assert.Equal(1, commands.LeaveShopCallCount);
+    }
+
+    // ══════════════════════════════════════════════
+    //  BasePanelViewModel preparation commands
+    // ══════════════════════════════════════════════
+
+    [Fact]
+    public void Base_PreparationCommands_RouteThroughIGameCommands()
+    {
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var vm = new BasePanelViewModel(store, commands);
+
+        var leader = MakePlayer(name: "Hero", currentHp: 60, maxHp: 100, gold: 200) with
+        {
+            EquippedWeapon = "鉄の剣",
+            WeaponUpgradeLevel = 0
+        };
+        var reserve = MakePlayer(name: "Mage", currentHp: 100, maxHp: 100, gold: 0);
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = [leader],
+            ReservePlayers = [reserve],
+            AvailableItems =
+            [
+                new InventoryItemSnapshot("iron_sword", "鉄の剣", ItemCategory.Equipment, 1, 0, EquipmentSlot.Weapon)
+            ],
+            CraftingRecipes =
+            [
+                new CraftingRecipeSnapshot("craft_healing_potion", "回復ポーション調合", "回復ポーションx1", "鉄鉱石x1, 10G", CanCraft: true)
+            ],
+            Facilities =
+            [
+                new FacilitySnapshot(FacilityType.Infirmary, "医務室", 0, 5, "拠点回復 +0/tick", "鉄鉱石x2, 50G", CanUpgrade: true)
+            ],
+            PartyTotalGold = 200,
+            PotionCount = 2,
+            IronOreCount = 5,
+            AutoRelaunchInBase = true
+        });
+
+        Assert.True(vm.CanUsePotion);
+        vm.UsePotionCommand.Execute(null);
+        Assert.Equal([leader.PlayerId], commands.UsePotionTargets);
+
+        Assert.Single(vm.EquippableItems);
+        vm.EquippableItems[0].EquipCommand.Execute(null);
+        Assert.Equal([(leader.PlayerId, "iron_sword")], commands.EquipCalls);
+
+        Assert.True(vm.CanUnequipWeapon);
+        vm.UnequipWeaponCommand.Execute(null);
+        Assert.Equal([(leader.PlayerId, EquipmentSlot.Weapon)], commands.UnequipCalls);
+
+        Assert.True(vm.CanEnhanceWeapon);
+        vm.EnhanceWeaponCommand.Execute(null);
+        Assert.Equal([(leader.PlayerId, EquipmentSlot.Weapon)], commands.EnhanceCalls);
+
+        Assert.Single(vm.Recipes);
+        vm.Recipes[0].CraftCommand.Execute(null);
+        Assert.Equal(["craft_healing_potion"], commands.CraftCalls);
+
+        vm.NewMemberName = "Knight";
+        Assert.True(vm.CanHireMember);
+        vm.HireMemberCommand.Execute(null);
+        Assert.Equal(["Knight"], commands.HireCalls);
+
+        Assert.Single(vm.ReserveMembers);
+        vm.ReserveMembers[0].AddCommand.Execute(null);
+        Assert.Equal([reserve.PlayerId], commands.AddToPartyCalls);
+        vm.ReserveMembers[0].SwapWithLeaderCommand.Execute(null);
+        Assert.Equal([(leader.PlayerId, reserve.PlayerId)], commands.SwapCalls);
+
+        Assert.Single(vm.Facilities);
+        vm.Facilities[0].UpgradeCommand.Execute(null);
+        Assert.Equal([FacilityType.Infirmary], commands.UpgradeFacilityCalls);
+
+        vm.ToggleAutoRelaunchCommand.Execute(null);
+        Assert.Equal([false], commands.AutoRelaunchCalls);
     }
 }

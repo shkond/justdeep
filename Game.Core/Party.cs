@@ -2,6 +2,8 @@ namespace Game.Core;
 
 public class Party
 {
+    public const int MaxMembers = 4;
+
     private readonly List<Player> _members;
 
     public IReadOnlyList<Player> Members => _members;
@@ -17,10 +19,12 @@ public class Party
 
     public bool IsAlive => _members.Any(m => m.IsAlive);
     public bool ShouldRetreat => _members.Any(m => m.ShouldRetreat);
-    public bool IsFullyHealed => _members.All(m => m.CurrentHp >= m.MaxHp);
+    public bool IsFullyHealed => _members.All(m => m.CurrentHp >= m.TotalMaxHp);
     public bool AnyCritical => _members.Any(m => m.IsAlive && m.HpPercent <= 30);
     public bool AllDown => _members.All(m => !m.IsAlive);
-    public bool NeedsRecovery => _members.Any(m => m.CurrentHp < m.MaxHp);
+    public bool NeedsRecovery => _members.Any(m => m.CurrentHp < m.TotalMaxHp);
+    public int TotalGold => _members.Sum(m => m.Gold);
+    public bool CanAddMember => _members.Count < MaxMembers;
 
     public IEnumerable<Player> AliveMembers => _members.Where(m => m.IsAlive);
 
@@ -60,9 +64,83 @@ public class Party
         _members[0].AddGold(amount);
     }
 
+    public bool SpendGold(int amount)
+    {
+        if (amount < 0 || TotalGold < amount) return false;
+        if (amount == 0) return true;
+
+        int remaining = amount;
+        foreach (var member in _members)
+        {
+            if (remaining <= 0) break;
+            if (member.Gold <= 0) continue;
+
+            int deduction = Math.Min(member.Gold, remaining);
+            member.SpendGold(deduction);
+            remaining -= deduction;
+        }
+
+        return remaining == 0;
+    }
+
     public void DistributeExperience(int amount)
     {
         if (amount <= 0) return;
         _members[0].GainExperience(amount);
+    }
+
+    internal bool AddMember(Player player)
+    {
+        ArgumentNullException.ThrowIfNull(player);
+        if (_members.Count >= MaxMembers || _members.Any(m => m.Id == player.Id))
+        {
+            return false;
+        }
+
+        _members.Add(player);
+        return true;
+    }
+
+    internal bool RemoveMember(Guid playerId, out Player? removed)
+    {
+        removed = null;
+        if (_members.Count <= 1) return false;
+
+        int index = _members.FindIndex(m => m.Id == playerId);
+        if (index < 0) return false;
+
+        removed = _members[index];
+        _members.RemoveAt(index);
+
+        if (removed.Gold > 0)
+        {
+            _members[0].AddGold(removed.Gold);
+            removed.Gold = 0;
+        }
+
+        return true;
+    }
+
+    internal bool SwapMember(Guid partyPlayerId, Player incomingReserve, out Player? outgoing)
+    {
+        ArgumentNullException.ThrowIfNull(incomingReserve);
+        outgoing = null;
+
+        int index = _members.FindIndex(m => m.Id == partyPlayerId);
+        if (index < 0 || _members.Any(m => m.Id == incomingReserve.Id))
+        {
+            return false;
+        }
+
+        outgoing = _members[index];
+        _members[index] = incomingReserve;
+
+        if (outgoing.Gold > 0)
+        {
+            _members[0].AddGold(outgoing.Gold);
+            outgoing.Gold = 0;
+        }
+
+        return true;
     }
 }

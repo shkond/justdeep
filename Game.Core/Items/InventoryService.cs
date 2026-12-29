@@ -51,6 +51,14 @@ public static class InventoryService
     // ══════════════════════════════════════════════
 
     /// <summary>
+    /// Return the total quantity of items with the given definition ID.
+    /// </summary>
+    public static int CountItem(InventoryContainer container, string definitionId)
+        => container.Entries
+            .Where(e => e.DefinitionId == definitionId)
+            .Sum(e => e.Quantity);
+
+    /// <summary>
     /// Add items to a container. Merges into existing stacks where possible,
     /// respecting <see cref="ItemDefinition.MaxStack"/>.
     /// Returns <see cref="TransferResult.Fail"/> if weight would be exceeded.
@@ -70,11 +78,12 @@ public static class InventoryService
 
         int remaining = quantity;
 
-        // Try to fill existing stacks first
+        // Try to fill existing base-level stacks first
         foreach (var entry in container.Entries)
         {
             if (remaining <= 0) break;
             if (entry.DefinitionId != definitionId) continue;
+            if (entry.Item.UpgradeLevel != 0) continue;
 
             int space = def.MaxStack - entry.Quantity;
             if (space <= 0) continue;
@@ -93,6 +102,74 @@ public static class InventoryService
         }
 
         return TransferResult.Ok();
+    }
+
+    /// <summary>
+    /// Add an <see cref="ItemInstance"/> to a container while preserving its UpgradeLevel.
+    /// </summary>
+    public static TransferResult AddInstance(
+        InventoryContainer container, ItemInstance instance, ItemRegistry registry)
+    {
+        if (instance.Quantity <= 0)
+            return TransferResult.Fail("Quantity must be positive.");
+
+        var def = registry.Get(instance.DefinitionId);
+        if (def is null)
+            return TransferResult.Fail($"Unknown item: {instance.DefinitionId}");
+
+        if (!CanAdd(container, instance.DefinitionId, instance.Quantity, registry))
+            return TransferResult.Fail("Weight limit exceeded.");
+
+        if (instance.UpgradeLevel == 0 && def.MaxStack > 1)
+        {
+            return AddItem(container, instance.DefinitionId, instance.Quantity, registry);
+        }
+
+        for (int i = 0; i < instance.Quantity; i++)
+        {
+            container.Entries.Add(new InventoryEntry(
+                new ItemInstance(instance.DefinitionId, 1, instance.UpgradeLevel)));
+        }
+
+        return TransferResult.Ok();
+    }
+
+    /// <summary>
+    /// Remove and return a single item instance (preferring highest UpgradeLevel).
+    /// </summary>
+    public static bool TryTakeOneInstance(
+        InventoryContainer container, string definitionId, out ItemInstance? taken)
+    {
+        int bestIndex = -1;
+        int bestUpgrade = int.MinValue;
+
+        for (int i = 0; i < container.Entries.Count; i++)
+        {
+            var entry = container.Entries[i];
+            if (entry.DefinitionId != definitionId || entry.Quantity <= 0) continue;
+
+            if (entry.Item.UpgradeLevel > bestUpgrade)
+            {
+                bestUpgrade = entry.Item.UpgradeLevel;
+                bestIndex = i;
+            }
+        }
+
+        if (bestIndex < 0)
+        {
+            taken = null;
+            return false;
+        }
+
+        var selected = container.Entries[bestIndex];
+        taken = new ItemInstance(selected.DefinitionId, 1, selected.Item.UpgradeLevel);
+        selected.Quantity -= 1;
+        if (selected.Quantity <= 0)
+        {
+            container.Entries.RemoveAt(bestIndex);
+        }
+
+        return true;
     }
 
     // ══════════════════════════════════════════════

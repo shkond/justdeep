@@ -36,17 +36,41 @@ public partial class PlayerInfoPanelViewModel : PanelViewModelBase
         }
         else
         {
-            PlayerStats = $"【{player.Name}】\n" +
-                         $"レベル: {player.Level}\n" +
-                         $"HP: {player.CurrentHp}/{player.MaxHp}\n" +
-                         $"攻撃力: {player.Attack}\n" +
-                         $"防御力: {player.Defense}\n" +
-                         $"経験値: {player.Experience}/{player.Level * 100}\n" +
-                         $"ゴールド: {player.Gold}";
+            var stats = $"【{player.Name}】\n" +
+                        $"レベル: {player.Level}\n" +
+                        $"HP: {player.CurrentHp}/{player.MaxHp}\n" +
+                        $"攻撃力: {player.Attack}\n" +
+                        $"防御力: {player.Defense}\n" +
+                        $"経験値: {player.Experience}/{player.Level * 100}\n" +
+                        $"ゴールド: {player.Gold}";
+
+            if (player.EquippedWeapon is not null)
+            {
+                stats += $"\n武器: {player.EquippedWeapon}";
+            }
+            if (player.EquippedArmor is not null)
+            {
+                stats += $"\n防具: {player.EquippedArmor}";
+            }
+
+            if (state.Players.Count > 1)
+            {
+                stats += $"\nパーティ人数: {state.Players.Count}";
+                for (int i = 1; i < state.Players.Count; i++)
+                {
+                    var m = state.Players[i];
+                    stats += $"\n・{m.Name} HP:{m.CurrentHp}/{m.MaxHp}";
+                }
+            }
+
+            PlayerStats = stats;
         }
 
-        GameStatus = state.Mode == GameState.InBase
-            ? "現在地: 拠点"
-            : $"現在地: ダンジョン {state.CurrentFloor}階\n探索した部屋: {state.RoomsExplored}/5";
+        GameStatus = state.Mode switch
+        {
+            GameState.InBase => "現在地: 拠点",
+            GameState.Shopping => $"現在地: ダンジョン {state.CurrentFloor}階 (ショップ)\n探索した部屋: {state.RoomsExplored}/5",
+            _ => $"現在地: ダンジョン {state.CurrentFloor}階\n探索した部屋: {state.RoomsExplored}/5"
+        };
     }
 }

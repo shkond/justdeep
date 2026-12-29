@@ -54,18 +54,24 @@ public class Player
     public bool IsAlive => CurrentHp > 0;
 
     /// <summary>Current HP as a percentage (0–100).</summary>
-    public double HpPercent => MaxHp > 0 ? (double)CurrentHp / MaxHp * 100 : 0;
+    public double HpPercent => TotalMaxHp > 0 ? (double)CurrentHp / TotalMaxHp * 100 : 0;
 
     /// <summary>True when HP falls to 30% or below — signals retreat.</summary>
     public bool ShouldRetreat => IsAlive && HpPercent <= 30;
 
     // ── Equipment stat bonuses ──
 
-    /// <summary>Sum of AttackBonus from all equipped items.</summary>
-    public int EquipmentAttackBonus => ComputeEquipmentBonus(e => e.AttackBonus);
+    /// <summary>Sum of AttackBonus from all equipped items (including upgrade level).</summary>
+    public int EquipmentAttackBonus => ComputeEquipmentBonus((data, level) => data.GetEffectiveAttackBonus(level));
 
-    /// <summary>Sum of DefenseBonus from all equipped items.</summary>
-    public int EquipmentDefenseBonus => ComputeEquipmentBonus(e => e.DefenseBonus);
+    /// <summary>Sum of DefenseBonus from all equipped items (including upgrade level).</summary>
+    public int EquipmentDefenseBonus => ComputeEquipmentBonus((data, level) => data.GetEffectiveDefenseBonus(level));
+
+    /// <summary>Sum of HpBonus from all equipped items (including upgrade level).</summary>
+    public int EquipmentHpBonus => ComputeEquipmentBonus((data, level) => data.GetEffectiveHpBonus(level));
+
+    /// <summary>Base MaxHp + equipment HP bonus.</summary>
+    public int TotalMaxHp => MaxHp + EquipmentHpBonus;
 
     /// <summary>Base Attack + equipment bonus.</summary>
     public int TotalAttack => Attack + EquipmentAttackBonus;
@@ -73,15 +79,18 @@ public class Player
     /// <summary>Base Defense + equipment bonus.</summary>
     public int TotalDefense => Defense + EquipmentDefenseBonus;
 
-    private int ComputeEquipmentBonus(Func<EquipmentData, int> selector)
+    private int ComputeEquipmentBonus(Func<EquipmentData, int, int> selector)
     {
-        // We need the registry to resolve definitions — but to keep
-        // Player free of registry dependency at the field level, we
-        // cache resolved stats.  For now we store EquipmentData directly
-        // in a parallel dictionary.
-        return _resolvedEquipment.Values
-            .Where(d => d != null)
-            .Sum(d => selector(d!));
+        int total = 0;
+        foreach (var (slot, data) in _resolvedEquipment)
+        {
+            if (data is null) continue;
+            int upgradeLevel = Equipment.TryGetValue(slot, out var item) && item is not null
+                ? item.UpgradeLevel
+                : 0;
+            total += selector(data, upgradeLevel);
+        }
+        return total;
     }
 
     // Parallel cache of resolved EquipmentData per slot
@@ -102,7 +111,7 @@ public class Player
 
     public void Heal(int amount)
     {
-        CurrentHp = Math.Min(MaxHp, CurrentHp + amount);
+        CurrentHp = Math.Min(TotalMaxHp, CurrentHp + amount);
     }
 
     // ── Experience / Gold ──
@@ -185,6 +194,10 @@ public class Player
         var previous = Equipment[slot];
         Equipment[slot] = null;
         _resolvedEquipment[slot] = null;
+        if (CurrentHp > TotalMaxHp)
+        {
+            CurrentHp = TotalMaxHp;
+        }
         return previous;
     }
 

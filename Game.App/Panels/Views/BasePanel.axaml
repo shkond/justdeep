@@ -4,30 +4,143 @@
              x:Class="Game.App.Panels.Views.BasePanel"
              x:DataType="panels:BasePanelViewModel">
 
-    <StackPanel Spacing="8" IsVisible="{Binding IsVisible}">
+    <StackPanel Spacing="10" IsVisible="{Binding IsVisible}">
         <TextBlock Text="── 拠点 ──" FontSize="16" FontWeight="Bold"
                    Foreground="#2E7D32"/>
 
+        <!-- Resource Summary & Auto-relaunch -->
+        <TextBlock Text="{Binding ResourceSummaryText}"
+                   FontSize="12" FontWeight="SemiBold"/>
+
         <!-- HP Recovery Progress Bar -->
-        <TextBlock Text="HP 回復状況" FontSize="13" Margin="0,4,0,0"/>
-        <ProgressBar Minimum="0" Maximum="100" 
+        <TextBlock Text="HP 回復状況" FontSize="13"/>
+        <ProgressBar Minimum="0" Maximum="100"
                      Value="{Binding HpPercent}"
                      Height="20"
                      Foreground="#4CAF50"
                      Background="#E0E0E0"/>
 
-        <TextBlock Text="{Binding BaseStatusText}" 
+        <TextBlock Text="{Binding BaseStatusText}"
                    FontFamily="Courier New"
                    Background="#E8F5E9"
-                   Padding="10"
+                   Padding="8"
                    FontSize="13"/>
 
-        <!-- Re-expedition Button -->
-        <Button Content="再遠征する" 
-                Command="{Binding LaunchExpeditionCommand}"
-                IsEnabled="{Binding CanLaunchExpedition}"
-                Width="200" HorizontalAlignment="Left"
-                FontSize="14" FontWeight="Bold"/>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="再遠征する"
+                    Command="{Binding LaunchExpeditionCommand}"
+                    IsEnabled="{Binding CanLaunchExpedition}"
+                    Width="150"
+                    FontSize="13" FontWeight="Bold"/>
+            <Button Content="回復ポーション使用"
+                    Command="{Binding UsePotionCommand}"
+                    IsEnabled="{Binding CanUsePotion}"
+                    FontSize="13"/>
+            <Button Content="自動再遠征切替"
+                    Command="{Binding ToggleAutoRelaunchCommand}"
+                    FontSize="12"/>
+        </StackPanel>
+
+        <!-- Equipment -->
+        <Border BorderBrush="#C8E6C9" BorderThickness="1" Padding="8">
+            <StackPanel Spacing="6">
+                <TextBlock Text="装備変更" FontSize="14" FontWeight="Bold"/>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding EquippedWeaponText}" VerticalAlignment="Center" FontSize="12"/>
+                    <Button Content="外す" Command="{Binding UnequipWeaponCommand}" IsEnabled="{Binding CanUnequipWeapon}" FontSize="11"/>
+                    <Button Content="{Binding EnhanceWeaponLabel}" Command="{Binding EnhanceWeaponCommand}" IsEnabled="{Binding CanEnhanceWeapon}" FontSize="11"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding EquippedArmorText}" VerticalAlignment="Center" FontSize="12"/>
+                    <Button Content="外す" Command="{Binding UnequipArmorCommand}" IsEnabled="{Binding CanUnequipArmor}" FontSize="11"/>
+                </StackPanel>
+                <ItemsControl ItemsSource="{Binding EquippableItems}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="panels:EquipmentItemRowViewModel">
+                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
+                                <TextBlock Text="{Binding DisplayText}" VerticalAlignment="Center" FontSize="12"/>
+                                <Button Content="装備" Command="{Binding EquipCommand}" FontSize="11"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- Crafting -->
+        <Border BorderBrush="#FFE0B2" BorderThickness="1" Padding="8">
+            <StackPanel Spacing="6">
+                <TextBlock Text="アイテム加工" FontSize="14" FontWeight="Bold"/>
+                <ItemsControl ItemsSource="{Binding Recipes}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="panels:CraftingRecipeRowViewModel">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="{Binding DisplayText}" FontSize="12" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding CostText}" FontSize="11" Foreground="#555555"/>
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="作成" Command="{Binding CraftCommand}" IsEnabled="{Binding CanCraft}" FontSize="11" VerticalAlignment="Center"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- Hiring & Party Formation -->
+        <Border BorderBrush="#BBDEFB" BorderThickness="1" Padding="8">
+            <StackPanel Spacing="6">
+                <TextBlock Text="雇用・編成" FontSize="14" FontWeight="Bold"/>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBox Text="{Binding NewMemberName}" Watermark="新メンバー名" Width="160"/>
+                    <Button Content="雇用 (50G)" Command="{Binding HireMemberCommand}" IsEnabled="{Binding CanHireMember}" FontSize="12"/>
+                </StackPanel>
+                <TextBlock Text="遠征パーティ" FontSize="12" FontWeight="SemiBold"/>
+                <ItemsControl ItemsSource="{Binding PartyMembers}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="panels:PartyMemberRowViewModel">
+                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
+                                <TextBlock Text="{Binding DisplayText}" VerticalAlignment="Center" FontSize="12"/>
+                                <Button Content="待機へ" Command="{Binding RemoveCommand}" IsEnabled="{Binding CanRemove}" FontSize="11"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="待機メンバー" FontSize="12" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                <ItemsControl ItemsSource="{Binding ReserveMembers}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="panels:ReserveMemberRowViewModel">
+                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
+                                <TextBlock Text="{Binding DisplayText}" VerticalAlignment="Center" FontSize="12"/>
+                                <Button Content="編入" Command="{Binding AddCommand}" IsEnabled="{Binding CanAdd}" FontSize="11"/>
+                                <Button Content="先頭と交代" Command="{Binding SwapWithLeaderCommand}" IsEnabled="{Binding CanSwap}" FontSize="11"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- Base Facilities -->
+        <Border BorderBrush="#E1BEE7" BorderThickness="1" Padding="8">
+            <StackPanel Spacing="6">
+                <TextBlock Text="施設強化" FontSize="14" FontWeight="Bold"/>
+                <ItemsControl ItemsSource="{Binding Facilities}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="panels:FacilityRowViewModel">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="{Binding DisplayText}" FontSize="12" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding EffectText}" FontSize="11" Foreground="#555555"/>
+                                    <TextBlock Text="{Binding CostText}" FontSize="11" Foreground="#555555"/>
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="強化" Command="{Binding UpgradeCommand}" IsEnabled="{Binding CanUpgrade}" FontSize="11" VerticalAlignment="Center"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
     </StackPanel>
 
 </UserControl>

@@ -1,17 +1,117 @@
+using System;
+using System.Collections.ObjectModel;
+using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Game.Core;
+using Game.Core.Items;
 
 namespace Game.App.Panels;
 
+public sealed class EquipmentItemRowViewModel
+{
+    public string DisplayText { get; }
+    public IRelayCommand EquipCommand { get; }
+
+    public EquipmentItemRowViewModel(InventoryItemSnapshot item, Guid targetPlayerId, IGameCommands commands)
+    {
+        var upgradeSuffix = item.UpgradeLevel > 0 ? $" +{item.UpgradeLevel}" : "";
+        DisplayText = $"{item.Name}{upgradeSuffix} x{item.Quantity}";
+        EquipCommand = new RelayCommand(() => commands.EquipItem(targetPlayerId, item.DefinitionId));
+    }
+}
+
+public sealed class CraftingRecipeRowViewModel
+{
+    public string DisplayText { get; }
+    public string CostText { get; }
+    public bool CanCraft { get; }
+    public IRelayCommand CraftCommand { get; }
+
+    public CraftingRecipeRowViewModel(CraftingRecipeSnapshot recipe, IGameCommands commands)
+    {
+        DisplayText = $"{recipe.Name} → {recipe.OutputName}";
+        CostText = $"必要: {recipe.CostSummary}";
+        CanCraft = recipe.CanCraft;
+        CraftCommand = new RelayCommand(() => commands.CraftItem(recipe.RecipeId), () => recipe.CanCraft);
+    }
+}
+
+public sealed class PartyMemberRowViewModel
+{
+    public string DisplayText { get; }
+    public bool CanRemove { get; }
+    public IRelayCommand RemoveCommand { get; }
+
+    public PartyMemberRowViewModel(PlayerSnapshot player, bool canRemove, IGameCommands commands)
+    {
+        DisplayText = $"{player.Name} (Lv.{player.Level} HP:{player.CurrentHp}/{player.MaxHp} ATK:{player.Attack} DEF:{player.Defense})";
+        CanRemove = canRemove;
+        RemoveCommand = new RelayCommand(() => commands.RemoveFromParty(player.PlayerId), () => canRemove);
+    }
+}
+
+public sealed class ReserveMemberRowViewModel
+{
+    public string DisplayText { get; }
+    public bool CanAdd { get; }
+    public bool CanSwap { get; }
+    public IRelayCommand AddCommand { get; }
+    public IRelayCommand SwapWithLeaderCommand { get; }
+
+    public ReserveMemberRowViewModel(
+        PlayerSnapshot reserve,
+        bool canAdd,
+        Guid? leaderId,
+        IGameCommands commands)
+    {
+        DisplayText = $"{reserve.Name} (Lv.{reserve.Level} HP:{reserve.CurrentHp}/{reserve.MaxHp})";
+        CanAdd = canAdd;
+        CanSwap = leaderId.HasValue;
+        AddCommand = new RelayCommand(() => commands.AddToParty(reserve.PlayerId), () => canAdd);
+        SwapWithLeaderCommand = new RelayCommand(
+            () =>
+            {
+                if (leaderId.HasValue)
+                    commands.SwapPartyMember(leaderId.Value, reserve.PlayerId);
+            },
+            () => leaderId.HasValue);
+    }
+}
+
+public sealed class FacilityRowViewModel
+{
+    public string DisplayText { get; }
+    public string EffectText { get; }
+    public string CostText { get; }
+    public bool CanUpgrade { get; }
+    public IRelayCommand UpgradeCommand { get; }
+
+    public FacilityRowViewModel(FacilitySnapshot facility, IGameCommands commands)
+    {
+        DisplayText = $"{facility.Name} Lv.{facility.Level}/{facility.MaxLevel}";
+        EffectText = facility.EffectSummary;
+        CostText = $"強化: {facility.UpgradeCostSummary}";
+        CanUpgrade = facility.CanUpgrade;
+        UpgradeCommand = new RelayCommand(
+            () => commands.UpgradeFacility(facility.FacilityType),
+            () => facility.CanUpgrade);
+    }
+}
+
 /// <summary>
 /// Base (拠点) panel — visible only during InBase mode.
-/// Shows HP recovery progress and re-expedition button.
+/// Shows HP recovery progress, re-expedition button, potion/equipment controls,
+/// crafting/enhancement, hiring/formation, and facility upgrades.
 /// </summary>
 public partial class BasePanelViewModel : PanelViewModelBase
 {
     public override string PanelId => "Base";
     public override string Title => "拠点";
+
+    private Guid? _leaderId;
+    private Guid? _potionTargetId;
+    private int _partyTotalGold;
 
     [ObservableProperty]
     private double _hpPercent = 100;
@@ -22,35 +122,206 @@ public partial class BasePanelViewModel : PanelViewModelBase
     [ObservableProperty]
     private bool _canLaunchExpedition;
 
+    [ObservableProperty]
+    private bool _autoRelaunchInBase = true;
+
+    [ObservableProperty]
+    private string _resourceSummaryText = "";
+
+    [ObservableProperty]
+    private bool _canUsePotion;
+
+    [ObservableProperty]
+    private string _equippedWeaponText = "武器: なし";
+
+    [ObservableProperty]
+    private string _equippedArmorText = "防具: なし";
+
+    [ObservableProperty]
+    private bool _canUnequipWeapon;
+
+    [ObservableProperty]
+    private bool _canUnequipArmor;
+
+    [ObservableProperty]
+    private bool _canEnhanceWeapon;
+
+    [ObservableProperty]
+    private string _enhanceWeaponLabel = "武器強化";
+
+    [ObservableProperty]
+    private string _newMemberName = "";
+
+    [ObservableProperty]
+    private bool _canHireMember;
+
+    public ObservableCollection<EquipmentItemRowViewModel> EquippableItems { get; } = [];
+    public ObservableCollection<CraftingRecipeRowViewModel> Recipes { get; } = [];
+    public ObservableCollection<PartyMemberRowViewModel> PartyMembers { get; } = [];
+    public ObservableCollection<ReserveMemberRowViewModel> ReserveMembers { get; } = [];
+    public ObservableCollection<FacilityRowViewModel> Facilities { get; } = [];
+
     public BasePanelViewModel(IUiStateStore store, IGameCommands commands)
         : base(store, commands)
     {
+    }
+
+    partial void OnNewMemberNameChanged(string value)
+    {
+        UpdateCanHireMember();
     }
 
     protected override void OnStateChanged(UiState state)
     {
         IsVisible = state.Mode == GameState.InBase;
 
-        if (IsVisible)
-        {
-            var player = state.Players.Count > 0 ? state.Players[0] : null;
-            var currentHp = player?.CurrentHp ?? 0;
-            var maxHp = player?.MaxHp ?? 0;
+        if (!IsVisible) return;
 
-            HpPercent = maxHp > 0
-                ? (double)currentHp / maxHp * 100 : 0;
-            CanLaunchExpedition = player is not null && currentHp >= maxHp;
-            BaseStatusText = player is null
-                ? "休息中… プレイヤー情報なし"
-                : currentHp >= maxHp
-                    ? "HP全回復！ 遠征の準備が整った。"
-                    : $"休息中… HP: {currentHp}/{maxHp}";
+        var player = state.Players.Count > 0 ? state.Players[0] : null;
+        _leaderId = player?.PlayerId;
+        _partyTotalGold = state.PartyTotalGold;
+
+        var currentHp = player?.CurrentHp ?? 0;
+        var maxHp = player?.MaxHp ?? 0;
+
+        HpPercent = maxHp > 0
+            ? (double)currentHp / maxHp * 100 : 0;
+        CanLaunchExpedition = player is not null && currentHp >= maxHp;
+        BaseStatusText = player is null
+            ? "休息中… プレイヤー情報なし"
+            : currentHp >= maxHp
+                ? "HP全回復！ 遠征の準備が整った。"
+                : $"休息中… HP: {currentHp}/{maxHp}";
+
+        AutoRelaunchInBase = state.AutoRelaunchInBase;
+        ResourceSummaryText = $"資金: {state.PartyTotalGold}G  |  ポーション: {state.PotionCount}  |  鉄鉱石: {state.IronOreCount}";
+
+        var potionTarget = state.Players.FirstOrDefault(p => p.CurrentHp > 0 && p.CurrentHp < p.MaxHp) ?? player;
+        _potionTargetId = potionTarget?.PlayerId;
+        CanUsePotion = potionTarget is not null
+            && potionTarget.CurrentHp > 0
+            && potionTarget.CurrentHp < potionTarget.MaxHp
+            && (state.PotionCount > 0 || potionTarget.Gold >= 30);
+
+        EquippedWeaponText = $"武器: {player?.EquippedWeapon ?? "なし"}";
+        EquippedArmorText = $"防具: {player?.EquippedArmor ?? "なし"}";
+        CanUnequipWeapon = player?.EquippedWeapon is not null;
+        CanUnequipArmor = player?.EquippedArmor is not null;
+
+        int weaponUpgradeLevel = player?.WeaponUpgradeLevel ?? 0;
+        int enhanceOreCost = 1 + weaponUpgradeLevel;
+        int enhanceGoldCost = 30 * (1 + weaponUpgradeLevel);
+        EnhanceWeaponLabel = $"武器強化 (鉄鉱石x{enhanceOreCost}, {enhanceGoldCost}G)";
+        CanEnhanceWeapon = CanUnequipWeapon
+            && state.IronOreCount >= enhanceOreCost
+            && state.PartyTotalGold >= enhanceGoldCost;
+
+        EquippableItems.Clear();
+        if (_leaderId.HasValue && state.AvailableItems is not null)
+        {
+            foreach (var item in state.AvailableItems.Where(i => i.Category == ItemCategory.Equipment))
+            {
+                EquippableItems.Add(new EquipmentItemRowViewModel(item, _leaderId.Value, Commands));
+            }
         }
+
+        Recipes.Clear();
+        if (state.CraftingRecipes is not null)
+        {
+            foreach (var recipe in state.CraftingRecipes)
+            {
+                Recipes.Add(new CraftingRecipeRowViewModel(recipe, Commands));
+            }
+        }
+
+        PartyMembers.Clear();
+        bool canRemove = state.Players.Count > 1;
+        foreach (var member in state.Players)
+        {
+            PartyMembers.Add(new PartyMemberRowViewModel(member, canRemove, Commands));
+        }
+
+        ReserveMembers.Clear();
+        bool canAdd = state.Players.Count < Party.MaxMembers;
+        if (state.ReservePlayers is not null)
+        {
+            foreach (var reserve in state.ReservePlayers)
+            {
+                ReserveMembers.Add(new ReserveMemberRowViewModel(reserve, canAdd, _leaderId, Commands));
+            }
+        }
+
+        Facilities.Clear();
+        if (state.Facilities is not null)
+        {
+            foreach (var facility in state.Facilities)
+            {
+                Facilities.Add(new FacilityRowViewModel(facility, Commands));
+            }
+        }
+
+        UpdateCanHireMember();
+    }
+
+    private void UpdateCanHireMember()
+    {
+        CanHireMember = !string.IsNullOrWhiteSpace(NewMemberName)
+            && _partyTotalGold >= GameEngine.HireMemberGoldCost;
     }
 
     [RelayCommand]
     private void LaunchExpedition()
     {
         Commands.LaunchExpedition();
+    }
+
+    [RelayCommand]
+    private void ToggleAutoRelaunch()
+    {
+        Commands.SetAutoRelaunchInBase(!AutoRelaunchInBase);
+    }
+
+    [RelayCommand]
+    private void UsePotion()
+    {
+        if (_potionTargetId.HasValue)
+        {
+            Commands.UsePotion(_potionTargetId.Value);
+        }
+    }
+
+    [RelayCommand]
+    private void UnequipWeapon()
+    {
+        if (_leaderId.HasValue)
+        {
+            Commands.UnequipItem(_leaderId.Value, EquipmentSlot.Weapon);
+        }
+    }
+
+    [RelayCommand]
+    private void UnequipArmor()
+    {
+        if (_leaderId.HasValue)
+        {
+            Commands.UnequipItem(_leaderId.Value, EquipmentSlot.Armor);
+        }
+    }
+
+    [RelayCommand]
+    private void EnhanceWeapon()
+    {
+        if (_leaderId.HasValue)
+        {
+            Commands.EnhanceEquippedItem(_leaderId.Value, EquipmentSlot.Weapon);
+        }
+    }
+
+    [RelayCommand]
+    private void HireMember()
+    {
+        if (string.IsNullOrWhiteSpace(NewMemberName)) return;
+        Commands.HireMember(NewMemberName);
+        NewMemberName = "";
     }
 }

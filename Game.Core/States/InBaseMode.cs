@@ -31,18 +31,26 @@ public class InBaseMode : IGameMode
 
         if (session.Party.NeedsRecovery)
         {
-            session.Party.ForEachAlive(player =>
+            foreach (var player in session.Party.Members)
             {
-                int healAmount = Math.Max(1, player.MaxHp / 20);
+                if (!player.IsAlive || player.CurrentHp >= player.TotalMaxHp) continue;
+                int healAmount = Math.Max(1, player.TotalMaxHp / 20) + session.Facilities.RecoveryHpBonusPerTick;
                 player.Heal(healAmount);
-                session.AddToLog($"休息中… {player.Name} HP {healAmount} 回復（HP: {player.CurrentHp}/{player.MaxHp}）");
-            });
+                session.AddToLog($"休息中… {player.Name} HP {healAmount} 回復（HP: {player.CurrentHp}/{player.TotalMaxHp}）");
+            }
         }
         else if (!IsFullyRecovered)
         {
             IsFullyRecovered = true;
-            session.AddToLog("HP全回復。再遠征を自動開始する。");
-            engine.LaunchExpedition();
+            if (session.AutoRelaunchInBase)
+            {
+                session.AddToLog("HP全回復。再遠征を自動開始する。");
+                engine.LaunchExpedition();
+            }
+            else
+            {
+                session.AddToLog("HP全回復。出撃待機中。");
+            }
         }
     }
 

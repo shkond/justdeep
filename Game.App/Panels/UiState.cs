@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using Game.Core;
+using Game.Core.Base;
+using Game.Core.Items;
 
 namespace Game.App.Panels;
 
@@ -17,7 +19,47 @@ public record PlayerSnapshot(
     int Attack,
     int Defense,
     int Experience,
-    int Gold
+    int Gold,
+    string? EquippedWeapon = null,
+    string? EquippedArmor = null,
+    string? EquippedAccessory = null,
+    int WeaponUpgradeLevel = 0
+);
+
+public record InventoryItemSnapshot(
+    string DefinitionId,
+    string Name,
+    ItemCategory Category,
+    int Quantity,
+    int UpgradeLevel = 0,
+    EquipmentSlot? Slot = null
+);
+
+public record ShopItemSnapshot(
+    string DefinitionId,
+    string Name,
+    string Description,
+    int Price,
+    int Stock,
+    bool CanBuy
+);
+
+public record CraftingRecipeSnapshot(
+    string RecipeId,
+    string Name,
+    string OutputName,
+    string CostSummary,
+    bool CanCraft
+);
+
+public record FacilitySnapshot(
+    FacilityType FacilityType,
+    string Name,
+    int Level,
+    int MaxLevel,
+    string EffectSummary,
+    string UpgradeCostSummary,
+    bool CanUpgrade
 );
 
 /// <summary>
@@ -38,7 +80,17 @@ public record UiState(
     int? EnemyAttack,
     int? EnemyDefense,
     // Log
-    IReadOnlyList<string> GameLog
+    IReadOnlyList<string> GameLog,
+    // Step 2 & 3 extensions
+    IReadOnlyList<PlayerSnapshot>? ReservePlayers = null,
+    IReadOnlyList<InventoryItemSnapshot>? AvailableItems = null,
+    IReadOnlyList<ShopItemSnapshot>? ShopItems = null,
+    IReadOnlyList<CraftingRecipeSnapshot>? CraftingRecipes = null,
+    IReadOnlyList<FacilitySnapshot>? Facilities = null,
+    int PartyTotalGold = 0,
+    int PotionCount = 0,
+    int IronOreCount = 0,
+    bool AutoRelaunchInBase = true
 )
 {
     /// <summary>Sensible default state for MainMenu before game start.</summary>
@@ -52,6 +104,15 @@ public record UiState(
         EnemyMaxHp: null,
         EnemyAttack: null,
         EnemyDefense: null,
-        GameLog: Array.Empty<string>()
+        GameLog: Array.Empty<string>(),
+        ReservePlayers: Array.Empty<PlayerSnapshot>(),
+        AvailableItems: Array.Empty<InventoryItemSnapshot>(),
+        ShopItems: Array.Empty<ShopItemSnapshot>(),
+        CraftingRecipes: Array.Empty<CraftingRecipeSnapshot>(),
+        Facilities: Array.Empty<FacilitySnapshot>(),
+        PartyTotalGold: 0,
+        PotionCount: 0,
+        IronOreCount: 0,
+        AutoRelaunchInBase: true
     );
 }

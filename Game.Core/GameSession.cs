@@ -1,5 +1,7 @@
+using Game.Core.Base;
 using Game.Core.Items;
 using Game.Core.Save;
+using Game.Core.Shop;
 
 namespace Game.Core;
 
@@ -17,6 +19,12 @@ public class GameSession
     public Enemy? CurrentEnemy { get; set; }
     public List<string> GameLog { get; set; } = [];
     public GameState CurrentStateId { get; set; }
+
+    // ── Shop / Base state ──
+    public List<ShopStockItem> CurrentShopStock { get; set; } = [];
+    public List<Player> ReserveMembers { get; set; } = [];
+    public BaseFacilities Facilities { get; set; } = new();
+    public bool AutoRelaunchInBase { get; set; } = true;
 
     // ── Inventory containers ──
     /// <summary>
@@ -64,24 +72,13 @@ public class GameSession
     {
         var data = new SessionStateData
         {
-            Players = Party.Members.Select(player => new PlayerData
-            {
-                Id = player.Id.ToString(),
-                Name = player.Name,
-                Level = player.Level,
-                MaxHp = player.MaxHp,
-                CurrentHp = player.CurrentHp,
-                Attack = player.Attack,
-                Defense = player.Defense,
-                Experience = player.Experience,
-                Gold = player.Gold,
-                CarryCapacity = player.CarryCapacity,
-                PersonalInventory = ToContainerData(player.PersonalInventory),
-            }).ToList(),
-
+            Players = Party.Members.Select(ToPlayerData).ToList(),
+            ReservePlayers = ReserveMembers.Select(ToPlayerData).ToList(),
             CurrentFloor = CurrentFloor,
             RoomsExplored = RoomsExplored,
             GameLog = new List<string>(GameLog),
+            FacilityLevels = new Dictionary<FacilityType, int>(Facilities.Levels),
+            AutoRelaunchInBase = AutoRelaunchInBase,
         };
 
         // Serialize shared inventories only
@@ -100,55 +97,34 @@ public class GameSession
     }
 
     /// <summary>Restore a GameSession from a DTO snapshot.</summary>
-    public static GameSession FromSnapshot(SessionStateData data)
+    public static GameSession FromSnapshot(SessionStateData data, ItemRegistry? registry = null)
     {
         if (data.Players.Count == 0)
         {
             throw new InvalidOperationException("Invalid session snapshot: no players found.");
         }
 
-        var members = data.Players.Select(p =>
-        {
-            var id = Guid.TryParse(p.Id, out var parsedId) ? parsedId : Guid.NewGuid();
-            var player = new Player(id, p.Name)
-            {
-                Level = p.Level,
-                MaxHp = p.MaxHp,
-                CurrentHp = p.CurrentHp,
-                Attack = p.Attack,
-                Defense = p.Defense,
-                Experience = p.Experience,
-                Gold = p.Gold,
-                CarryCapacity = p.CarryCapacity,
-            };
-
-            // Resilience for broken/incomplete saves:
-            // if personal inventory is missing, create a safe empty one.
-            if (p.PersonalInventory is null)
-            {
-                player.PersonalInventory = InventoryContainer.Create(
-                    InventoryKind.Personal, player.CarryCapacity);
-            }
-            else
-            {
-                if (p.PersonalInventory.Kind != InventoryKind.Personal)
-                {
-                    throw new InvalidOperationException(
-                        $"Invalid personal inventory kind '{p.PersonalInventory.Kind}' for player '{p.Name}'.");
-                }
-
-                player.PersonalInventory = FromContainerData(p.PersonalInventory);
-            }
-
-            return player;
-        }).ToList();
+        var itemRegistry = registry ?? ItemRegistry.CreateDefault();
+        var members = data.Players.Select(p => FromPlayerData(p, itemRegistry)).ToList();
 
         var session = new GameSession(new Party(members))
         {
             CurrentFloor = data.CurrentFloor,
             RoomsExplored = data.RoomsExplored,
             GameLog = new List<string>(data.GameLog),
+            ReserveMembers = data.ReservePlayers
+                .Select(p => FromPlayerData(p, itemRegistry))
+                .ToList(),
+            AutoRelaunchInBase = data.AutoRelaunchInBase,
         };
+
+        if (data.FacilityLevels is not null)
+        {
+            foreach (var (facilityType, level) in data.FacilityLevels)
+            {
+                session.Facilities.SetLevel(facilityType, level);
+            }
+        }
 
         // Restore shared inventories (replace the defaults created by the constructor)
         if (data.SharedInventories.Count > 0)
@@ -172,6 +148,83 @@ public class GameSession
     private static bool IsSharedKind(InventoryKind kind)
         => kind is InventoryKind.Stash or InventoryKind.Loot;
 
+    private static PlayerData ToPlayerData(Player player)
+    {
+        var playerData = new PlayerData
+        {
+            Id = player.Id.ToString(),
+            Name = player.Name,
+            Level = player.Level,
+            MaxHp = player.MaxHp,
+            CurrentHp = player.CurrentHp,
+            Attack = player.Attack,
+            Defense = player.Defense,
+            Experience = player.Experience,
+            Gold = player.Gold,
+            CarryCapacity = player.CarryCapacity,
+            PersonalInventory = ToContainerData(player.PersonalInventory),
+        };
+
+        foreach (var (slot, item) in player.Equipment)
+        {
+            if (item is null) continue;
+            playerData.EquippedItems.Add(new EquippedItemData
+            {
+                Slot = slot,
+                DefinitionId = item.DefinitionId,
+                UpgradeLevel = item.UpgradeLevel,
+            });
+        }
+
+        return playerData;
+    }
+
+    private static Player FromPlayerData(PlayerData p, ItemRegistry registry)
+    {
+        var id = Guid.TryParse(p.Id, out var parsedId) ? parsedId : Guid.NewGuid();
+        var player = new Player(id, p.Name)
+        {
+            Level = p.Level,
+            MaxHp = p.MaxHp,
+            CurrentHp = p.CurrentHp,
+            Attack = p.Attack,
+            Defense = p.Defense,
+            Experience = p.Experience,
+            Gold = p.Gold,
+            CarryCapacity = p.CarryCapacity,
+        };
+
+        // Resilience for broken/incomplete saves:
+        // if personal inventory is missing, create a safe empty one.
+        if (p.PersonalInventory is null)
+        {
+            player.PersonalInventory = InventoryContainer.Create(
+                InventoryKind.Personal, player.CarryCapacity);
+        }
+        else
+        {
+            if (p.PersonalInventory.Kind != InventoryKind.Personal)
+            {
+                throw new InvalidOperationException(
+                    $"Invalid personal inventory kind '{p.PersonalInventory.Kind}' for player '{p.Name}'.");
+            }
+
+            player.PersonalInventory = FromContainerData(p.PersonalInventory);
+        }
+
+        if (p.EquippedItems is not null)
+        {
+            foreach (var equipped in p.EquippedItems)
+            {
+                if (string.IsNullOrWhiteSpace(equipped.DefinitionId)) continue;
+                var instance = new ItemInstance(equipped.DefinitionId, 1, equipped.UpgradeLevel);
+                player.Equip(instance, registry);
+            }
+        }
+
+        return player;
+    }
+
     private static InventoryContainerData ToContainerData(InventoryContainer container)
     {
         var containerData = new InventoryContainerData
@@ -186,6 +239,7 @@ public class GameSession
             {
                 DefinitionId = entry.DefinitionId,
                 Quantity = entry.Quantity,
+                UpgradeLevel = entry.Item.UpgradeLevel,
             });
         }
 
@@ -197,7 +251,8 @@ public class GameSession
         var container = InventoryContainer.Create(containerData.Kind, containerData.MaxWeight);
         foreach (var entryData in containerData.Entries)
         {
-            container.Entries.Add(InventoryEntry.Of(entryData.DefinitionId, entryData.Quantity));
+            container.Entries.Add(new InventoryEntry(
+                new ItemInstance(entryData.DefinitionId, entryData.Quantity, entryData.UpgradeLevel)));
         }
 
         return container;

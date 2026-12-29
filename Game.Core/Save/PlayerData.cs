@@ -1,3 +1,5 @@
+using Game.Core.Items;
+
 namespace Game.Core.Save;
 
 public class PlayerData
@@ -13,4 +15,12 @@ public class PlayerData
     public int Gold { get; set; }
     public double CarryCapacity { get; set; }
     public InventoryContainerData? PersonalInventory { get; set; }
+    public List<EquippedItemData> EquippedItems { get; set; } = [];
+}
+
+public class EquippedItemData
+{
+    public EquipmentSlot Slot { get; set; }
+    public string DefinitionId { get; set; } = "";
+    public int UpgradeLevel { get; set; }
 }

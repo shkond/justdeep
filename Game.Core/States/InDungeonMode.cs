@@ -1,3 +1,4 @@
+using Game.Core.Items;
 using Game.Core.Save;
 
 namespace Game.Core.States;
@@ -41,11 +42,11 @@ public class InDungeonMode : IGameMode
         HandleRoom(room, session, engine);
 
         // After room event, check retreat condition (only if we haven't already
-        // transitioned to combat — combat handles its own HP checks)
+        // transitioned to combat/shopping — those modes handle their own transitions)
         if (engine.CurrentMode == this && session.Party.ShouldRetreat)
         {
             session.AddToLog("HP危険！ 撤退を開始する！");
-            engine.TransitionTo(new ReturningMode(session.CurrentFloor));
+            engine.TransitionTo(ReturningMode.CreateForSession(session));
         }
     }
 
@@ -73,6 +74,7 @@ public class InDungeonMode : IGameMode
                 break;
             case DungeonRoom.Shop:
                 session.AddToLog("ショップを見つけた！");
+                engine.TransitionTo(new ShoppingMode());
                 break;
             case DungeonRoom.Empty:
                 session.AddToLog("空の部屋だ。");
@@ -106,8 +108,25 @@ public class InDungeonMode : IGameMode
 
     private void OpenTreasure(GameSession session, GameEngine engine)
     {
-        int goldFound = engine.Rng.Next(20, 50) + session.CurrentFloor * 10;
+        int goldFound = engine.Rng.Next(20, 50) + session.CurrentFloor * 10 + session.Facilities.ExplorationGoldBonus;
         session.Party.DistributeGold(goldFound);
-        session.AddToLog($"宝箱を発見！ ゴールド {goldFound} を獲得！");
+
+        const string materialId = "iron_ore";
+        int materialCount = 1 + session.Facilities.ExplorationMaterialBonus;
+        var materialDef = engine.ItemRegistry.Get(materialId);
+        if (materialDef is not null)
+        {
+            var leaderInventory = session.Party.Members[0].PersonalInventory;
+            var target = InventoryService.CanAdd(leaderInventory, materialId, materialCount, engine.ItemRegistry)
+                ? leaderInventory
+                : session.GetSharedInventory(InventoryKind.Stash);
+
+            InventoryService.AddItem(target, materialId, materialCount, engine.ItemRegistry);
+            session.AddToLog($"宝箱を発見！ ゴールド {goldFound} と {materialDef.Name}x{materialCount} を獲得！");
+        }
+        else
+        {
+            session.AddToLog($"宝箱を発見！ ゴールド {goldFound} を獲得！");
+        }
     }
 }
