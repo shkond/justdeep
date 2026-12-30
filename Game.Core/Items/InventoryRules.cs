@@ -10,7 +10,7 @@ public class InventoryRules
     /// Maximum total weight the container can hold.
     /// A value of <c>0</c> means unlimited.
     /// </summary>
-    public double MaxWeight { get; }
+    public double MaxWeight { get; internal set; }
 
     public InventoryRules(double maxWeight = 0)
     {

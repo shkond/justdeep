@@ -7,9 +7,11 @@ MVVMパターンを採用し、ロジック(`Game.Core`)とUI(`Game.App`)を分�
 
 - **Game.Core**: ゲームロジックを含むクラスライブラリ
   - `Player` / `Party` / `AdventurerTrait`: 冒険者のステータス・熟練度・特性・装備・パーティ編成管理
-  - `Enemy`: 敵キャラクターの実装
-  - `GameEngine` / `GameSession`: ゲーム状態管理、探索/戦闘/ショップ/帰還/拠点モード進行、自動化ルール、セーブ/ロード
-  - `Items` (`CursedRingData` / `CursedRingFactory` / `ItemInstance` / `InventoryService`): アイテム・呪いの指輪継承・倉庫管理
+  - `Enemy` / `Dungeon` (`EnemyTableRegistry`, `DungeonEventResolver`, `DungeonProgression`): 階層帯別敵テーブル・イベント部屋・チェックポイント進行
+  - `GameEngine`（`GameEngine.cs` / `.Items.cs` / `.Crafting.cs` / `.Roster.cs` / `.SaveLoad.cs`） / `GameSession`: 進行・アイテム/ショップ・加工/強化・編成/継承/不死化・セーブ/ロード
+  - `Automation` (`AutomationSettings`, `AutomationRuleEvaluator`): 優先度付き・RNG非消費の遠征/拠点自動化ルール
+  - `Items` (`ItemQuality`, `EquipmentBonusData`, `CursedRingData` / `CursedRingFactory`, `ItemInstance`, `InventoryService`): 品質・特化補正・呪いの指輪継承・倉庫管理
+  - `Crafting` (`CraftingPolicy`, `CraftingCalculator`, `CraftingRegistry`) / `Base` (`BaseFacilities`) / `Immortality` (`ImmortalityRules`): 加工方針・施設・不死化システム
 
 - **Game.App**: Avalonia UIアプリケーション
   - MVVM パターン + 単方向データフロー（`Game.Core → UiStateStore → Game.App`）によるUI実装
@@ -89,7 +91,7 @@ dotnet run --project Game.App
 - **加工方針と品質連動（Phase 3 Step 2 実装済）**: `CraftingPolicy`（`Standard`=通常 / `Careful`=丁寧 / `Rush`=急ぎ / `Specialized`=特化）および `CraftingSpecialization`（自動 / 攻撃 / 防御 / HP）を加工・装備強化の両方に導入。投入素材の平均品質×方針×鍛錬場Lv×`XoshiroRng` で出力品質を決定し、特化時は `EquipmentBonusData` によるステータス補正を付与・ログ出力・JSON保存/復元（旧セーブは既定値扱い）。`Game.App` の拠点加工UIから方針を選択可能。
 - **深層コンテンツ（Phase 3 Step 3 実装済）**: 階層帯別（浅層1〜5 / 中層6〜10 / 深層11+）のデータ駆動敵テーブル（`EnemyTableRegistry`、新通常敵6種・新ボス2種・16階〜エンドレス倍率）、イベント部屋（癒やしの泉 / 罠 / 素材採掘ポイント）、`DeepestFloorReached` 到達記録、チェックポイント階層（1, 6, 11…階）の出発選択・保存/旧セーブ互換、Nav/拠点UI連携を実装。
 - **自動化ルール拡張（Phase 3 Step 4 実装済）**: 優先度付き評価器（`AutomationRuleEvaluator`）と `AutomationSettings` を導入。目標階層撤退・ポーション自動使用・低品質素材フィルタ・ショップ自動通過・帰還後自動売却・ポーション自動補充・再遠征条件（補充完了待ち）・出発階層自動選択を実装し、旧セーブ互換のJSON永続化・自動化設定UI連携を完了。
-- 今後（Phase 3 Step 6）: Phase 3 統合ループ・ドキュメント整備を予定（自動加工は対象外・今後の課題）
+- **Phase 3 統合（Step 6 完了）**: 固定Seed複数周回の統合ループ検証、統合不整合6件の修正、`GameEngine` の責務別 `partial class` 分割、`ARCHITECTURE.md` / `UI_LAYOUT.md` / `README.md` の最新化を完了（自動加工は対象外・Phase 4 候補）。
 
 ## 現状（実装ステータス）
 - **Phase 0（完了）**: 遠征の自動進行、撤退→帰還→精算→拠点→再遠征の縦切り
@@ -98,13 +100,19 @@ dotnet run --project Game.App
   - 自動化ルール設定UI連携（撤退しきい値・自動撤退・自動再遠征）
   - Seed + RNG状態込みのセーブ/ロード（JSON永続化・拠点オートセーブ）
   - **Step 4: 呪いの指輪による継承・世代交代ループ統合**（育成→死亡/引退→指輪生成→次世代装備継承→セーブ/ロード再現→再遠征）
-- **Phase 3（進行中）**:
+- **Phase 3（完了）**:
   - **Step 1（完了）**: 素材品質（レア度・状態）の基盤（階層連動の決定論的品質抽選・別スタック管理・表示/保存/旧セーブ互換・装備性能仮倍率・UI最小反映）
   - **Step 2（完了）**: 加工方針（通常・丁寧・急ぎ・特化）と素材品質の連動（方針別費用・平均品質×方針×鍛錬場Lvによる品質継承・特化補正・装備強化連携・呪いの指輪強化不可維持・セーブ/ロード復元・UI方針選択）
   - **Step 3（完了）**: 深層コンテンツ（階層帯別敵テーブル・新敵6種/新ボス2種・イベント部屋3種・最深到達階層記録・出発階層選択・セーブ/ロード互換・Nav/BasePanel UI連携）
   - **Step 4（完了）**: 自動化ルール拡張（`AutomationSettings`/`AutomationRuleEvaluator` 優先度付き評価・目標階層撤退・自動回復・低品質素材フィルタ・ショップ自動通過・自動売却/補充・再遠征条件・出発階層自動選択・旧セーブ互換・UI連携・2周放置結合テスト）
   - **Step 5（完了）**: 不死化システム（`docs/IMMORTALITY_DESIGN.md` 詳細設計・`ImmortalityRules` 複合条件判定・拠点儀式・不滅の加護/デメリット・魂の消滅と融合指輪回収・旧セーブ互換・BasePanel/PlayerInfoPanel UI連携）
-  - Step 6（予定）: Phase 3 統合ループ・ドキュメント整備
+  - **Step 6（完了）**: Phase 3 統合ループ検証（`Phase3IntegrationTests`）・統合不整合6件の修正（`ShouldRetreatAt` の `TotalMaxHp` 統一、装備置換/ロード時のHPクランプ、レベルアップ時 `MaxWeight` 同期、`ShoppingMode` 在庫スナップショット同期、`InBaseMode` 回復/待機フラグ保存、待機移動/交代時の所持品倉庫返却）・`GameEngine` の5ファイル `partial class` 分割・ドキュメント最新化
+
+## Phase 4（候補・今後の課題）
+- **拠点での自動加工・自動強化ルール**: 加工方針（丁寧・急ぎ・特化）と自動化設定の連携
+- **不死化システムの拡張**: 不滅の加護消費時の自動撤退連携、不死者専用イベント/スキル、人数上限・不死化解除（逆儀式）・深層/高品質素材要求の検討
+- **コンテンツ拡充**: 防具・通常装飾品・深層固有素材・新レシピの追加、拠点装備UIの任意パーティメンバー対応
+- **装備・演出・バランス**: 装備モディファイア/耐久度、UI演出強化、エンドレス深層のバランス調整
 
 ## 技術スタック
 

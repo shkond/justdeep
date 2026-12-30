@@ -15,6 +15,16 @@ public class ShoppingMode : IGameMode
 
     private List<ShopStockItem> _stockSnapshot = [];
 
+    public ShoppingMode(IEnumerable<ShopStockItem>? initialStock = null)
+    {
+        if (initialStock is not null)
+        {
+            _stockSnapshot = initialStock
+                .Select(s => new ShopStockItem(s.DefinitionId, s.Price, s.Stock))
+                .ToList();
+        }
+    }
+
     public void Enter(GameSession session, GameEngine engine)
     {
         ActionTimer = 0;
@@ -68,7 +78,7 @@ public class ShoppingMode : IGameMode
             .ToList()
     };
 
-    private void SyncSnapshot(GameSession session)
+    internal void SyncSnapshot(GameSession session)
     {
         _stockSnapshot = session.CurrentShopStock
             .Select(s => new ShopStockItem(s.DefinitionId, s.Price, s.Stock))

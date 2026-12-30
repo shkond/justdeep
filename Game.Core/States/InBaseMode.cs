@@ -9,7 +9,7 @@ namespace Game.Core.States;
 /// </summary>
 public class InBaseMode : IGameMode
 {
-    private bool _loggedStandby;
+    internal bool LoggedStandby { get; set; }
 
     public GameState ModeId => GameState.InBase;
     public double ActionInterval => 0.5;  // 0.5s tick for smooth recovery
@@ -25,7 +25,7 @@ public class InBaseMode : IGameMode
     {
         ActionTimer = 0;
         RecoveryTimer = 0;
-        _loggedStandby = false;
+        LoggedStandby = false;
         session.CurrentEnemy = null;
         session.RoomsExplored = 0;
         engine.SettleExpeditionLoot();
@@ -43,7 +43,7 @@ public class InBaseMode : IGameMode
 
         if (session.Party.NeedsRecovery)
         {
-            _loggedStandby = false;
+            LoggedStandby = false;
             foreach (var player in session.Party.Members)
             {
                 if (player.CurrentHp >= player.TotalMaxHp) continue;
@@ -67,7 +67,7 @@ public class InBaseMode : IGameMode
 
             if (decision.ShouldLaunch)
             {
-                _loggedStandby = false;
+                LoggedStandby = false;
                 session.AddToLog(justRecovered
                     ? "HP全回復。再遠征を自動開始する。"
                     : "拠点準備完了。再遠征を自動開始する。");
@@ -75,15 +75,15 @@ public class InBaseMode : IGameMode
             }
             else if (decision.WaitingForRestock)
             {
-                if (!_loggedStandby)
+                if (!LoggedStandby)
                 {
-                    _loggedStandby = true;
+                    LoggedStandby = true;
                     session.AddToLog($"HP全回復。ポーション補充未完了（{decision.OwnedPotions}/{decision.RequiredPotions}）のため自動再遠征を待機中。");
                 }
             }
-            else if (justRecovered && !_loggedStandby)
+            else if (justRecovered && !LoggedStandby)
             {
-                _loggedStandby = true;
+                LoggedStandby = true;
                 session.AddToLog("HP全回復。出撃待機中。");
             }
         }
@@ -94,6 +94,8 @@ public class InBaseMode : IGameMode
     public ModeStateData ToSaveData() => new InBaseModeData
     {
         ActionTimer = ActionTimer,
-        RecoveryTimer = RecoveryTimer
+        RecoveryTimer = RecoveryTimer,
+        IsFullyRecovered = IsFullyRecovered,
+        LoggedStandby = LoggedStandby
     };
 }

@@ -45,6 +45,8 @@ public class ReturningModeData : ModeStateData
 public class InBaseModeData : ModeStateData
 {
     public double RecoveryTimer { get; set; }
+    public bool? IsFullyRecovered { get; set; }
+    public bool LoggedStandby { get; set; }
 }
 
 /// <summary>

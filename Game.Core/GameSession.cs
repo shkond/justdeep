@@ -286,6 +286,11 @@ public class GameSession
             }
         }
 
+        if (player.CurrentHp > player.TotalMaxHp)
+        {
+            player.CurrentHp = player.TotalMaxHp;
+        }
+
         return player;
     }
 

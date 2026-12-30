@@ -70,10 +70,10 @@ public class Player
     /// <summary>True when HP falls to or below the specified ratio (0.0–1.0) while alive.</summary>
     public bool ShouldRetreatAt(double hpThresholdRatio)
     {
-        if (!IsAlive || MaxHp <= 0 || hpThresholdRatio <= 0.0)
+        if (!IsAlive || TotalMaxHp <= 0 || hpThresholdRatio <= 0.0)
             return false;
 
-        return (double)CurrentHp / MaxHp <= hpThresholdRatio + 1e-9;
+        return (double)CurrentHp / TotalMaxHp <= hpThresholdRatio + 1e-9;
     }
 
     /// <summary>True when HP falls to 30% or below — signals retreat.</summary>
@@ -213,6 +213,10 @@ public class Player
             Defense += 2;
             CombatProficiency += 2;
             CarryCapacity += 5;
+            if (PersonalInventory.Rules.MaxWeight > 0)
+            {
+                PersonalInventory.Rules.MaxWeight += 5;
+            }
             expNeeded = Level * 100;
         }
     }
@@ -273,6 +277,11 @@ public class Player
 
         Equipment[slot] = item;
         _resolvedEquipment[slot] = def.EquipmentData;
+
+        if (previous is not null && CurrentHp > TotalMaxHp)
+        {
+            CurrentHp = TotalMaxHp;
+        }
 
         return previous;
     }
