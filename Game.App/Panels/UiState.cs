@@ -119,7 +119,11 @@ public record UiState(
     bool HasSaveData = false,
     // Crafting policy
     CraftingPolicy SelectedCraftingPolicy = CraftingPolicy.Standard,
-    CraftingSpecialization SelectedCraftingSpecialization = CraftingSpecialization.Auto
+    CraftingSpecialization SelectedCraftingSpecialization = CraftingSpecialization.Auto,
+    // Deep progression / start floor selection
+    int DeepestFloorReached = 1,
+    int SelectedStartFloor = 1,
+    IReadOnlyList<int>? UnlockedStartFloors = null
 )
 {
     /// <summary>Sensible default state for MainMenu before game start.</summary>
@@ -142,7 +146,8 @@ public record UiState(
         PartyTotalGold: 0,
         PotionCount: 0,
         IronOreCount: 0,
-        AutoRelaunchInBase: true
+        AutoRelaunchInBase: true,
+        UnlockedStartFloors: new[] { 1 }
     );
 
     public virtual bool Equals(UiState? other)
@@ -175,6 +180,9 @@ public record UiState(
                && HasSaveData == other.HasSaveData
                && SelectedCraftingPolicy == other.SelectedCraftingPolicy
                && SelectedCraftingSpecialization == other.SelectedCraftingSpecialization
+               && DeepestFloorReached == other.DeepestFloorReached
+               && SelectedStartFloor == other.SelectedStartFloor
+               && NullableSequenceEqual(UnlockedStartFloors, other.UnlockedStartFloors)
                && Players.SequenceEqual(other.Players)
                && GameLog.SequenceEqual(other.GameLog)
                && NullableSequenceEqual(ReservePlayers, other.ReservePlayers)
@@ -213,6 +221,10 @@ public record UiState(
         hash.Add(HasSaveData);
         hash.Add(SelectedCraftingPolicy);
         hash.Add(SelectedCraftingSpecialization);
+        hash.Add(DeepestFloorReached);
+        hash.Add(SelectedStartFloor);
+
+        AddSequenceHash(ref hash, UnlockedStartFloors);
 
         foreach (var player in Players)
         {

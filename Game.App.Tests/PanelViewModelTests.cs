@@ -16,6 +16,7 @@ public class StubGameCommands : IGameCommands
     public int StartGameCallCount { get; private set; }
     public int UsePotionCallCount { get; private set; }
     public int LaunchExpeditionCallCount { get; private set; }
+    public List<int> StartFloorCalls { get; } = [];
     public int RetreatCallCount { get; private set; }
     public int SaveGameCallCount { get; private set; }
     public int LoadGameCallCount { get; private set; }
@@ -48,6 +49,7 @@ public class StubGameCommands : IGameCommands
     }
 
     public void LaunchExpedition() => LaunchExpeditionCallCount++;
+    public void SetStartFloor(int floor) => StartFloorCalls.Add(floor);
     public void Retreat() => RetreatCallCount++;
     public void EquipItem(Guid playerId, string definitionId) => EquipCalls.Add((playerId, definitionId));
     public void EquipItemInstance(Guid playerId, Guid instanceId) => EquipInstanceCalls.Add((playerId, instanceId));
@@ -1056,5 +1058,91 @@ public class PanelViewModelTests
 
         // Sync from store does not re-dispatch SetCraftingPolicy
         Assert.Single(commands.CraftingPolicyCalls);
+    }
+
+    // ══════════════════════════════════════════════
+    //  Phase 3 Step 3: Deepest Floor & Start Floor UI
+    // ══════════════════════════════════════════════
+
+    [Theory]
+    [InlineData(GameState.InBase)]
+    [InlineData(GameState.InDungeon)]
+    [InlineData(GameState.InCombat)]
+    [InlineData(GameState.Shopping)]
+    [InlineData(GameState.Returning)]
+    public void PlayerInfo_ShowsDeepestFloorReached_InAllActiveModes(GameState mode)
+    {
+        var store = new UiStateStore();
+        var vm = new PlayerInfoPanelViewModel(store, new StubGameCommands());
+
+        store.Update(MakeState(mode) with { DeepestFloorReached = 12 });
+
+        Assert.Contains("最深到達: 第12階", vm.GameStatus);
+    }
+
+    [Fact]
+    public void BasePanel_StartFloorSelection_SyncsWithoutEchoAndDispatchesUserSelection()
+    {
+        var engine = new GameEngine();
+        engine.StartNewGame(["Hero"], seed: 42, startInBase: true);
+        engine.Session.DeepestFloorReached = 12;
+        engine.SetStartFloor(6);
+
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var vm = new BasePanelViewModel(store, commands);
+
+        store.Update(UiStateProjection.FromEngine(engine));
+
+        Assert.Equal("最深到達: 第12階", vm.DeepestFloorSummaryText);
+        Assert.Equal([1, 6, 11], vm.StartFloorOptions.Select(o => o.Floor).ToArray());
+        Assert.Equal(6, vm.SelectedStartFloorOption?.Floor);
+        Assert.Empty(commands.StartFloorCalls);
+
+        // User selects floor 11 -> dispatches command
+        vm.SelectedStartFloorOption = vm.StartFloorOptions.Single(o => o.Floor == 11);
+        Assert.Equal([11], commands.StartFloorCalls);
+
+        // Applying change on engine & re-syncing does not echo
+        engine.SetStartFloor(11);
+        store.Update(UiStateProjection.FromEngine(engine));
+        Assert.Equal(11, vm.SelectedStartFloorOption?.Floor);
+        Assert.Single(commands.StartFloorCalls);
+    }
+
+    [Fact]
+    public void UiStateStore_DetectsChangesToDeepFloorFields()
+    {
+        var store = new UiStateStore();
+        int notifyCount = 0;
+        store.Subscribe(_ => notifyCount++);
+        Assert.Equal(1, notifyCount);
+
+        var baseState = MakeState(GameState.InBase) with
+        {
+            DeepestFloorReached = 1,
+            SelectedStartFloor = 1,
+            UnlockedStartFloors = [1]
+        };
+        store.Update(baseState);
+        Assert.Equal(2, notifyCount);
+
+        // Identical array contents do not notify
+        store.Update(baseState with { UnlockedStartFloors = [1] });
+        Assert.Equal(2, notifyCount);
+
+        // DeepestFloorReached change notifies
+        var updatedDeepest = baseState with { DeepestFloorReached = 6 };
+        store.Update(updatedDeepest);
+        Assert.Equal(3, notifyCount);
+
+        // UnlockedStartFloors change notifies
+        var updatedUnlocked = updatedDeepest with { UnlockedStartFloors = [1, 6] };
+        store.Update(updatedUnlocked);
+        Assert.Equal(4, notifyCount);
+
+        // SelectedStartFloor change notifies
+        store.Update(updatedUnlocked with { SelectedStartFloor = 6 });
+        Assert.Equal(5, notifyCount);
     }
 }

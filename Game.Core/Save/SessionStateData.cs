@@ -14,6 +14,8 @@ public class SessionStateData
     public List<PlayerData> ReservePlayers { get; set; } = [];
 
     public int CurrentFloor { get; set; }
+    public int? DeepestFloorReached { get; set; }
+    public int? SelectedStartFloor { get; set; }
     public int RoomsExplored { get; set; }
     public int ExpeditionCount { get; set; }
     public string LastSettlementSummary { get; set; } = "";

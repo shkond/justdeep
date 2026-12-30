@@ -173,9 +173,19 @@ public class InCombatMode : IGameMode
 
         if (isBoss) // Boss defeated
         {
+            // Victory 状態は現状維持とし、深層進行はエンドレス（階層上限なし）で継続する方針。
             session.CurrentFloor++;
             session.RoomsExplored = 0;
+            bool isNewRecord = session.RecordFloorReached(session.CurrentFloor);
             session.AddToLog($"ダンジョン 第{session.CurrentFloor}階に進んだ！");
+            if (isNewRecord)
+            {
+                session.AddToLog($"最深到達階層を更新！ 第{session.DeepestFloorReached}階に到達！");
+                if (Dungeon.DungeonProgression.IsCheckpointFloor(session.CurrentFloor))
+                {
+                    session.AddToLog($"新たな出発階層【第{session.CurrentFloor}階】が解放された！");
+                }
+            }
         }
 
         session.CurrentEnemy = null;

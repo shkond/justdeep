@@ -1,3 +1,4 @@
+using Game.Core.Dungeon;
 using Game.Core.Items;
 using Game.Core.Save;
 
@@ -44,6 +45,8 @@ public class InDungeonMode : IGameMode
             room = DungeonRoom.Treasure;
         else if (roll < 85)
             room = DungeonRoom.Shop;
+        else if (roll < 97)
+            room = DungeonRoom.Event;
         else
             room = DungeonRoom.Empty;
 
@@ -87,6 +90,9 @@ public class InDungeonMode : IGameMode
                 session.AddToLog("ショップを見つけた！");
                 engine.TransitionTo(new ShoppingMode());
                 return false;
+            case DungeonRoom.Event:
+                var eventType = DungeonEventResolver.RollEventType(session.CurrentFloor, engine.Rng);
+                return DungeonEventResolver.ResolveEvent(eventType, session, engine);
             case DungeonRoom.Empty:
                 session.AddToLog("空の部屋だ。");
                 return false;
@@ -97,21 +103,16 @@ public class InDungeonMode : IGameMode
 
     private void EnterCombat(bool isBoss, GameSession session, GameEngine engine)
     {
-        Enemy enemy;
+        Enemy enemy = isBoss
+            ? engine.EnemyTableRegistry.CreateBoss(session.CurrentFloor, engine.Rng)
+            : engine.EnemyTableRegistry.CreateRegularEnemy(session.CurrentFloor, engine.Rng);
+
         if (isBoss)
         {
-            enemy = Enemy.CreateDragon(session.CurrentFloor);
             session.AddToLog($"ボス【{enemy.Name}】が現れた！");
         }
         else
         {
-            int enemyType = engine.Rng.Next(3);
-            enemy = enemyType switch
-            {
-                0 => Enemy.CreateSlime(session.CurrentFloor),
-                1 => Enemy.CreateGoblin(session.CurrentFloor),
-                _ => Enemy.CreateOrc(session.CurrentFloor)
-            };
             session.AddToLog($"【{enemy.Name}】が現れた！");
         }
 

@@ -7,7 +7,7 @@ public enum GameState
     InCombat,
     Shopping,
     GameOver,
-    Victory,
+    Victory, // 現状維持（深層進行は階層上限なしのエンドレスで継続する方針）
     Returning,
     InBase
 }
@@ -18,7 +18,15 @@ public enum DungeonRoom
     Enemy,
     Treasure,
     Shop,
-    Boss
+    Boss,
+    Event
+}
+
+public enum DungeonEventType
+{
+    HealingSpring,
+    Trap,
+    MiningPoint
 }
 
 public class CombatResult

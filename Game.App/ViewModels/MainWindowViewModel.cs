@@ -114,6 +114,12 @@ public partial class MainWindowViewModel : ViewModelBase, IGameCommands
         SyncUiState();
     }
 
+    public void SetStartFloor(int floor)
+    {
+        _engine.SetStartFloor(floor);
+        SyncUiState();
+    }
+
     public void Retreat()
     {
         _engine.RequestRetreat();

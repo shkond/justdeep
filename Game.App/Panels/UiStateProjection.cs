@@ -137,7 +137,10 @@ public static class UiStateProjection
             AutoReexpeditionEnabled: engine.Automation.AutoReexpeditionEnabled,
             HasSaveData: hasSaveData,
             SelectedCraftingPolicy: s.SelectedCraftingPolicy,
-            SelectedCraftingSpecialization: s.SelectedCraftingSpecialization
+            SelectedCraftingSpecialization: s.SelectedCraftingSpecialization,
+            DeepestFloorReached: s.DeepestFloorReached,
+            SelectedStartFloor: s.SelectedStartFloor,
+            UnlockedStartFloors: engine.GetUnlockedStartFloors().ToArray()
         );
     }
 

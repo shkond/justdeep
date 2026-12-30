@@ -77,6 +77,9 @@ public class Enemy
         );
     }
 
+    public static Enemy CreateForFloor(int floor, bool isBoss, XoshiroRng rng)
+        => Dungeon.EnemyTableRegistry.Default.CreateEnemy(floor, isBoss, rng);
+
     // ── Save/Load ──
 
     public Save.EnemySaveData ToSaveData() => new()

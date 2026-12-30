@@ -34,6 +34,23 @@
                    TextWrapping="Wrap"/>
 
         <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="出発階層:" VerticalAlignment="Center" FontSize="12"/>
+            <ComboBox ItemsSource="{Binding StartFloorOptions}"
+                      SelectedItem="{Binding SelectedStartFloorOption}"
+                      Width="160">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="panels:StartFloorOption">
+                        <TextBlock Text="{Binding DisplayName}" FontSize="12"/>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Text="{Binding DeepestFloorSummaryText}"
+                       VerticalAlignment="Center"
+                       FontSize="12"
+                       Foreground="#2E7D32"/>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="8">
             <Button Content="{Binding ExpeditionButtonText}"
                     Command="{Binding LaunchExpeditionCommand}"
                     IsEnabled="{Binding CanLaunchExpedition}"

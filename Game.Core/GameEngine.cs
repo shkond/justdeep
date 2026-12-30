@@ -1,5 +1,6 @@
 using Game.Core.Base;
 using Game.Core.Crafting;
+using Game.Core.Dungeon;
 using Game.Core.Items;
 using Game.Core.Save;
 using Game.Core.Shop;
@@ -23,6 +24,7 @@ public class GameEngine
     public ulong RunSeed { get; private set; }
     public ItemRegistry ItemRegistry { get; private set; }
     public CraftingRegistry CraftingRegistry { get; private set; }
+    public EnemyTableRegistry EnemyTableRegistry { get; private set; }
     public AutomationStateData Automation { get; private set; } = new();
 
     public event Action? GameSaved;
@@ -35,6 +37,7 @@ public class GameEngine
         Rng = new XoshiroRng(0);
         ItemRegistry = ItemRegistry.CreateDefault();
         CraftingRegistry = CraftingRegistry.CreateDefault();
+        EnemyTableRegistry = EnemyTableRegistry.CreateDefault();
         CurrentMode = new InDungeonMode(); // Placeholder, not entered yet
     }
 
@@ -63,6 +66,7 @@ public class GameEngine
         Rng = new XoshiroRng(RunSeed);
         ItemRegistry = ItemRegistry.CreateDefault();
         CraftingRegistry = CraftingRegistry.CreateDefault();
+        EnemyTableRegistry = EnemyTableRegistry.CreateDefault();
 
         var party = new Party(names.Select(name => new Player(name)));
 
@@ -1219,11 +1223,42 @@ public class GameEngine
     }
 
     /// <summary>
+    /// Returns checkpoint floors unlocked based on DeepestFloorReached (e.g., 1, 6, 11...).
+    /// </summary>
+    public IReadOnlyList<int> GetUnlockedStartFloors()
+        => DungeonProgression.GetUnlockedStartFloors(Session.DeepestFloorReached);
+
+    /// <summary>
+    /// Select the starting floor checkpoint for upcoming expeditions.
+    /// </summary>
+    public bool SetStartFloor(int floor)
+    {
+        if (!DungeonProgression.IsValidStartFloor(floor, Session.DeepestFloorReached))
+        {
+            Session.AddToLog($"第{floor}階はまだ出発階層として選択できません。");
+            return false;
+        }
+
+        if (Session.SelectedStartFloor == floor)
+        {
+            return true;
+        }
+
+        Session.SelectedStartFloor = floor;
+        Session.AddToLog($"出発階層を第{floor}階に設定した。");
+        return true;
+    }
+
+    /// <summary>
     /// Launch a new expedition from base. Only valid in InBase state.
     /// </summary>
     public void LaunchExpedition()
     {
         if (Session.CurrentStateId != GameState.InBase) return;
+        int startFloor = DungeonProgression.NormalizeStartFloor(Session.SelectedStartFloor, Session.DeepestFloorReached);
+        Session.SelectedStartFloor = startFloor;
+        Session.CurrentFloor = startFloor;
+        Session.RecordFloorReached(startFloor);
         Session.RoomsExplored = 0;
         Session.CurrentEnemy = null;
         Session.ExpeditionCount++;

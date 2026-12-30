@@ -15,6 +15,7 @@ public interface IGameCommands
     void StartGame();
     void UsePotion(Guid playerId);
     void LaunchExpedition();
+    void SetStartFloor(int floor);
     void Retreat();
 
     void EquipItem(Guid playerId, string definitionId);

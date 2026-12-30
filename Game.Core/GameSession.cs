@@ -1,5 +1,6 @@
 using Game.Core.Base;
 using Game.Core.Crafting;
+using Game.Core.Dungeon;
 using Game.Core.Items;
 using Game.Core.Save;
 using Game.Core.Shop;
@@ -16,6 +17,8 @@ public class GameSession
     public Party Party { get; set; }
 
     public int CurrentFloor { get; set; }
+    public int DeepestFloorReached { get; set; } = 1;
+    public int SelectedStartFloor { get; set; } = 1;
     public int RoomsExplored { get; set; }
     public int ExpeditionCount { get; set; }
     public string LastSettlementSummary { get; set; } = "";
@@ -43,12 +46,26 @@ public class GameSession
     {
         Party = party;
         CurrentFloor = 1;
+        DeepestFloorReached = 1;
+        SelectedStartFloor = 1;
         RoomsExplored = 0;
         CurrentStateId = GameState.MainMenu;
 
         // Default shared containers
         SharedInventories[InventoryKind.Stash] =
             InventoryContainer.Create(InventoryKind.Stash); // unlimited
+    }
+
+    public bool RecordFloorReached(int floor)
+    {
+        int normalized = Math.Max(1, floor);
+        if (normalized > DeepestFloorReached)
+        {
+            DeepestFloorReached = normalized;
+            return true;
+        }
+
+        return false;
     }
 
     public InventoryContainer GetSharedInventory(InventoryKind kind)
@@ -75,11 +92,16 @@ public class GameSession
     /// <summary>Convert to a flat DTO for serialization.</summary>
     public SessionStateData ToSnapshot()
     {
+        int deepest = Math.Max(1, Math.Max(DeepestFloorReached, CurrentFloor));
+        int selectedStart = DungeonProgression.NormalizeStartFloor(SelectedStartFloor, deepest);
+
         var data = new SessionStateData
         {
             Players = Party.Members.Select(ToPlayerData).ToList(),
             ReservePlayers = ReserveMembers.Select(ToPlayerData).ToList(),
             CurrentFloor = CurrentFloor,
+            DeepestFloorReached = deepest,
+            SelectedStartFloor = selectedStart,
             RoomsExplored = RoomsExplored,
             ExpeditionCount = ExpeditionCount,
             LastSettlementSummary = LastSettlementSummary,
@@ -116,9 +138,15 @@ public class GameSession
         var itemRegistry = registry ?? ItemRegistry.CreateDefault();
         var members = data.Players.Select(p => FromPlayerData(p, itemRegistry)).ToList();
 
+        int currentFloor = Math.Max(1, data.CurrentFloor);
+        int deepestFloor = Math.Max(currentFloor, data.DeepestFloorReached ?? 1);
+        int selectedStartFloor = DungeonProgression.NormalizeStartFloor(data.SelectedStartFloor ?? 1, deepestFloor);
+
         var session = new GameSession(new Party(members))
         {
-            CurrentFloor = data.CurrentFloor,
+            CurrentFloor = currentFloor,
+            DeepestFloorReached = deepestFloor,
+            SelectedStartFloor = selectedStartFloor,
             RoomsExplored = data.RoomsExplored,
             ExpeditionCount = data.ExpeditionCount,
             LastSettlementSummary = data.LastSettlementSummary ?? "",

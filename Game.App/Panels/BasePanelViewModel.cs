@@ -6,9 +6,12 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Game.Core;
 using Game.Core.Crafting;
+using Game.Core.Dungeon;
 using Game.Core.Items;
 
 namespace Game.App.Panels;
+
+public sealed record StartFloorOption(int Floor, string DisplayName);
 
 public sealed record CraftingPolicyOption(
     CraftingPolicy Policy,
@@ -276,6 +279,17 @@ public partial class BasePanelViewModel : PanelViewModelBase
     [ObservableProperty]
     private string _selectedPolicyDescription = "標準費用・標準品質";
 
+    public ObservableCollection<StartFloorOption> StartFloorOptions { get; } =
+    [
+        new(1, DungeonProgression.FormatStartFloorLabel(1))
+    ];
+
+    [ObservableProperty]
+    private StartFloorOption? _selectedStartFloorOption;
+
+    [ObservableProperty]
+    private string _deepestFloorSummaryText = "最深到達: 第1階";
+
     public ObservableCollection<EquipmentItemRowViewModel> EquippableItems { get; } = [];
     public ObservableCollection<CraftingRecipeRowViewModel> Recipes { get; } = [];
     public ObservableCollection<PartyMemberRowViewModel> PartyMembers { get; } = [];
@@ -287,6 +301,13 @@ public partial class BasePanelViewModel : PanelViewModelBase
     {
         _selectedPolicyOption = PolicyOptions[0];
         _selectedPolicyDescription = _selectedPolicyOption.Description;
+        _selectedStartFloorOption ??= StartFloorOptions[0];
+    }
+
+    partial void OnSelectedStartFloorOptionChanged(StartFloorOption? value)
+    {
+        if (value is null || _isSyncingFromStore) return;
+        Commands.SetStartFloor(value.Floor);
     }
 
     partial void OnSelectedPolicyOptionChanged(CraftingPolicyOption value)
@@ -319,6 +340,23 @@ public partial class BasePanelViewModel : PanelViewModelBase
                 ?? PolicyOptions[0];
             SelectedPolicyOption = matchedOption;
             SelectedPolicyDescription = matchedOption.Description;
+
+            var unlockedFloors = state.UnlockedStartFloors is { Count: > 0 }
+                ? state.UnlockedStartFloors
+                : DungeonProgression.GetUnlockedStartFloors(state.DeepestFloorReached);
+            if (StartFloorOptions.Count != unlockedFloors.Count
+                || !StartFloorOptions.Select(o => o.Floor).SequenceEqual(unlockedFloors))
+            {
+                StartFloorOptions.Clear();
+                foreach (var floor in unlockedFloors)
+                {
+                    StartFloorOptions.Add(new StartFloorOption(floor, DungeonProgression.FormatStartFloorLabel(floor)));
+                }
+            }
+
+            SelectedStartFloorOption = StartFloorOptions.FirstOrDefault(o => o.Floor == state.SelectedStartFloor)
+                ?? StartFloorOptions.FirstOrDefault();
+            DeepestFloorSummaryText = $"最深到達: 第{state.DeepestFloorReached}階";
         }
         finally
         {

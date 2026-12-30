@@ -83,5 +83,6 @@ public partial class PlayerInfoPanelViewModel : PanelViewModelBase
             _ =>
                 $"現在地: ダンジョン {state.CurrentFloor}階\n探索した部屋: {state.RoomsExplored}/5\n所持重量: {state.PartyCarriedWeight:F1}/{state.PartyCarryCapacity:F1}",
         };
+        GameStatus += $"\n最深到達: 第{state.DeepestFloorReached}階";
     }
 }
