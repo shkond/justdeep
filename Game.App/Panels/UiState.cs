@@ -24,7 +24,12 @@ public record PlayerSnapshot(
     string? EquippedWeapon = null,
     string? EquippedArmor = null,
     string? EquippedAccessory = null,
-    int WeaponUpgradeLevel = 0
+    int WeaponUpgradeLevel = 0,
+    int CombatProficiency = 0,
+    string TraitName = "",
+    string? EquippedAccessoryDetails = null,
+    bool IsAccessoryCurseBound = false,
+    int AccessoryCurseRemovalCost = 0
 );
 
 public record InventoryItemSnapshot(
@@ -33,7 +38,10 @@ public record InventoryItemSnapshot(
     ItemCategory Category,
     int Quantity,
     int UpgradeLevel = 0,
-    EquipmentSlot? Slot = null
+    EquipmentSlot? Slot = null,
+    Guid? InstanceId = null,
+    bool IsCursedRing = false,
+    string? InheritanceSummary = null
 );
 
 public record ShopItemSnapshot(

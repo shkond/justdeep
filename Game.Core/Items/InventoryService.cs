@@ -84,6 +84,7 @@ public static class InventoryService
             if (remaining <= 0) break;
             if (entry.DefinitionId != definitionId) continue;
             if (entry.Item.UpgradeLevel != 0) continue;
+            if (entry.Item.CursedRing is not null) continue;
 
             int space = def.MaxStack - entry.Quantity;
             if (space <= 0) continue;
@@ -105,7 +106,7 @@ public static class InventoryService
     }
 
     /// <summary>
-    /// Add an <see cref="ItemInstance"/> to a container while preserving its UpgradeLevel.
+    /// Add an <see cref="ItemInstance"/> to a container while preserving its UpgradeLevel, InstanceId, and CursedRing.
     /// </summary>
     public static TransferResult AddInstance(
         InventoryContainer container, ItemInstance instance, ItemRegistry registry)
@@ -120,37 +121,83 @@ public static class InventoryService
         if (!CanAdd(container, instance.DefinitionId, instance.Quantity, registry))
             return TransferResult.Fail("Weight limit exceeded.");
 
-        if (instance.UpgradeLevel == 0 && def.MaxStack > 1)
+        if (instance.UpgradeLevel == 0 && !instance.IsCursedRing && def.MaxStack > 1)
         {
             return AddItem(container, instance.DefinitionId, instance.Quantity, registry);
         }
 
-        for (int i = 0; i < instance.Quantity; i++)
+        if (instance.Quantity == 1)
         {
-            container.Entries.Add(new InventoryEntry(
-                new ItemInstance(instance.DefinitionId, 1, instance.UpgradeLevel)));
+            container.Entries.Add(new InventoryEntry(instance.CloneSingle()));
+        }
+        else
+        {
+            for (int i = 0; i < instance.Quantity; i++)
+            {
+                container.Entries.Add(new InventoryEntry(
+                    new ItemInstance(instance.DefinitionId, 1, instance.UpgradeLevel, instance.CursedRing)));
+            }
         }
 
         return TransferResult.Ok();
     }
 
     /// <summary>
-    /// Remove and return a single item instance (preferring highest UpgradeLevel).
+    /// Find an item instance in a container by its unique <see cref="ItemInstance.InstanceId"/>.
+    /// </summary>
+    public static ItemInstance? FindInstanceById(InventoryContainer container, Guid instanceId)
+        => container.Entries
+            .FirstOrDefault(e => e.Item.InstanceId == instanceId && e.Quantity > 0)
+            ?.Item;
+
+    /// <summary>
+    /// Remove and return a single item instance matching <paramref name="instanceId"/>.
+    /// </summary>
+    public static bool TryTakeInstanceById(
+        InventoryContainer container, Guid instanceId, out ItemInstance? taken)
+    {
+        int index = container.Entries.FindIndex(e => e.Item.InstanceId == instanceId && e.Quantity > 0);
+        if (index < 0)
+        {
+            taken = null;
+            return false;
+        }
+
+        var selected = container.Entries[index];
+        taken = selected.Item.CloneSingle();
+        selected.Quantity -= 1;
+        if (selected.Quantity <= 0)
+        {
+            container.Entries.RemoveAt(index);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Remove and return a single item instance (preferring highest UpgradeLevel, then strongest cursed ring).
     /// </summary>
     public static bool TryTakeOneInstance(
         InventoryContainer container, string definitionId, out ItemInstance? taken)
     {
         int bestIndex = -1;
         int bestUpgrade = int.MinValue;
+        int bestRingScore = int.MinValue;
 
         for (int i = 0; i < container.Entries.Count; i++)
         {
             var entry = container.Entries[i];
             if (entry.DefinitionId != definitionId || entry.Quantity <= 0) continue;
 
-            if (entry.Item.UpgradeLevel > bestUpgrade)
+            int ringScore = entry.Item.CursedRing is { } r
+                ? r.AttackBonus + r.DefenseBonus + r.MaxHpBonus / 10
+                : -1;
+
+            if (entry.Item.UpgradeLevel > bestUpgrade
+                || (entry.Item.UpgradeLevel == bestUpgrade && ringScore > bestRingScore))
             {
                 bestUpgrade = entry.Item.UpgradeLevel;
+                bestRingScore = ringScore;
                 bestIndex = i;
             }
         }
@@ -162,7 +209,7 @@ public static class InventoryService
         }
 
         var selected = container.Entries[bestIndex];
-        taken = new ItemInstance(selected.DefinitionId, 1, selected.Item.UpgradeLevel);
+        taken = selected.Item.CloneSingle();
         selected.Quantity -= 1;
         if (selected.Quantity <= 0)
         {

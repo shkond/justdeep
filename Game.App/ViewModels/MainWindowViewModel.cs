@@ -126,9 +126,21 @@ public partial class MainWindowViewModel : ViewModelBase, IGameCommands
         SyncUiState();
     }
 
+    public void EquipItemInstance(Guid playerId, Guid instanceId)
+    {
+        _engine.EquipItemInstance(playerId, instanceId);
+        SyncUiState();
+    }
+
     public void UnequipItem(Guid playerId, EquipmentSlot slot)
     {
         _engine.UnequipItem(playerId, slot);
+        SyncUiState();
+    }
+
+    public void PurifyCursedRing(Guid playerId)
+    {
+        _engine.PurifyCursedRing(playerId);
         SyncUiState();
     }
 
@@ -177,6 +189,12 @@ public partial class MainWindowViewModel : ViewModelBase, IGameCommands
     public void SwapPartyMember(Guid partyPlayerId, Guid reservePlayerId)
     {
         _engine.SwapPartyMember(partyPlayerId, reservePlayerId);
+        SyncUiState();
+    }
+
+    public void RetireAdventurer(Guid playerId)
+    {
+        _engine.RetireAdventurer(playerId);
         SyncUiState();
     }
 

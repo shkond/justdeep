@@ -17,7 +17,9 @@ public interface IGameCommands
     void Retreat();
 
     void EquipItem(Guid playerId, string definitionId);
+    void EquipItemInstance(Guid playerId, Guid instanceId);
     void UnequipItem(Guid playerId, EquipmentSlot slot);
+    void PurifyCursedRing(Guid playerId);
 
     void BuyShopItem(string definitionId, int quantity = 1);
     void LeaveShop();
@@ -29,6 +31,7 @@ public interface IGameCommands
     void AddToParty(Guid reservePlayerId);
     void RemoveFromParty(Guid partyPlayerId);
     void SwapPartyMember(Guid partyPlayerId, Guid reservePlayerId);
+    void RetireAdventurer(Guid playerId);
 
     void UpgradeFacility(FacilityType facilityType);
     void SetAutoRelaunchInBase(bool enabled);

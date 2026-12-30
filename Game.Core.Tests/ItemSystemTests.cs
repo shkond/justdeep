@@ -11,14 +11,19 @@ public class ItemSystemTests
     // ══════════════════════════════════════════════
 
     [Fact]
-    public void ItemRegistry_CreateDefault_ContainsThreeItems()
+    public void ItemRegistry_CreateDefault_ContainsFourItems()
     {
         var registry = ItemRegistry.CreateDefault();
 
-        Assert.Equal(3, registry.GetAll().Count);
+        Assert.Equal(4, registry.GetAll().Count);
         Assert.NotNull(registry.Get("iron_sword"));
         Assert.NotNull(registry.Get("healing_potion"));
         Assert.NotNull(registry.Get("iron_ore"));
+        var ring = registry.Get(ItemRegistry.CursedRingDefinitionId);
+        Assert.NotNull(ring);
+        Assert.Equal(ItemCategory.Equipment, ring!.Category);
+        Assert.Equal(EquipmentSlot.Accessory, ring.EquipmentData!.Slot);
+        Assert.Equal(0, ring.BasePrice);
     }
 
     [Fact]
@@ -354,7 +359,7 @@ public class ItemSystemTests
         var engine = new GameEngine();
 
         Assert.NotNull(engine.ItemRegistry);
-        Assert.Equal(3, engine.ItemRegistry.GetAll().Count);
+        Assert.Equal(4, engine.ItemRegistry.GetAll().Count);
     }
 
     [Fact]

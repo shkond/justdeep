@@ -11,13 +11,46 @@ namespace Game.App.Panels;
 public sealed class EquipmentItemRowViewModel
 {
     public string DisplayText { get; }
+    public string DetailText { get; }
+    public bool HasDetail { get; }
+    public bool CanEquip { get; }
     public IRelayCommand EquipCommand { get; }
 
-    public EquipmentItemRowViewModel(InventoryItemSnapshot item, Guid targetPlayerId, IGameCommands commands)
+    public EquipmentItemRowViewModel(
+        InventoryItemSnapshot item,
+        Guid targetPlayerId,
+        IGameCommands commands,
+        bool canEquip = true)
     {
-        var upgradeSuffix = item.UpgradeLevel > 0 ? $" +{item.UpgradeLevel}" : "";
-        DisplayText = $"{item.Name}{upgradeSuffix} x{item.Quantity}";
-        EquipCommand = new RelayCommand(() => commands.EquipItem(targetPlayerId, item.DefinitionId));
+        CanEquip = canEquip;
+
+        if (item.IsCursedRing)
+        {
+            DisplayText = $"【呪い】{item.Name}";
+            DetailText = item.InheritanceSummary ?? "";
+            HasDetail = !string.IsNullOrEmpty(DetailText);
+            EquipCommand = new RelayCommand(
+                () =>
+                {
+                    if (item.InstanceId.HasValue)
+                    {
+                        commands.EquipItemInstance(targetPlayerId, item.InstanceId.Value);
+                    }
+                    else
+                    {
+                        commands.EquipItem(targetPlayerId, item.DefinitionId);
+                    }
+                },
+                () => canEquip);
+        }
+        else
+        {
+            var upgradeSuffix = item.UpgradeLevel > 0 ? $" +{item.UpgradeLevel}" : "";
+            DisplayText = $"{item.Name}{upgradeSuffix} x{item.Quantity}";
+            DetailText = "";
+            HasDetail = false;
+            EquipCommand = new RelayCommand(() => commands.EquipItem(targetPlayerId, item.DefinitionId), () => canEquip);
+        }
     }
 }
 
@@ -41,13 +74,23 @@ public sealed class PartyMemberRowViewModel
 {
     public string DisplayText { get; }
     public bool CanRemove { get; }
+    public bool CanRetire { get; }
     public IRelayCommand RemoveCommand { get; }
+    public IRelayCommand RetireCommand { get; }
 
-    public PartyMemberRowViewModel(PlayerSnapshot player, bool canRemove, IGameCommands commands)
+    public PartyMemberRowViewModel(
+        PlayerSnapshot player,
+        bool canRemove,
+        bool canRetire,
+        IGameCommands commands)
     {
-        DisplayText = $"{player.Name} (Lv.{player.Level} HP:{player.CurrentHp}/{player.MaxHp} ATK:{player.Attack} DEF:{player.Defense})";
+        var traitSuffix = string.IsNullOrEmpty(player.TraitName) ? "" : $" [{player.TraitName}/熟練{player.CombatProficiency}]";
+        var accessorySuffix = player.EquippedAccessory is null ? "" : $" 飾:{player.EquippedAccessory}";
+        DisplayText = $"{player.Name} (Lv.{player.Level} HP:{player.CurrentHp}/{player.MaxHp} ATK:{player.Attack} DEF:{player.Defense}){traitSuffix}{accessorySuffix}";
         CanRemove = canRemove;
+        CanRetire = canRetire;
         RemoveCommand = new RelayCommand(() => commands.RemoveFromParty(player.PlayerId), () => canRemove);
+        RetireCommand = new RelayCommand(() => commands.RetireAdventurer(player.PlayerId), () => canRetire);
     }
 }
 
@@ -56,8 +99,10 @@ public sealed class ReserveMemberRowViewModel
     public string DisplayText { get; }
     public bool CanAdd { get; }
     public bool CanSwap { get; }
+    public bool CanRetire { get; }
     public IRelayCommand AddCommand { get; }
     public IRelayCommand SwapWithLeaderCommand { get; }
+    public IRelayCommand RetireCommand { get; }
 
     public ReserveMemberRowViewModel(
         PlayerSnapshot reserve,
@@ -65,9 +110,12 @@ public sealed class ReserveMemberRowViewModel
         Guid? leaderId,
         IGameCommands commands)
     {
-        DisplayText = $"{reserve.Name} (Lv.{reserve.Level} HP:{reserve.CurrentHp}/{reserve.MaxHp})";
+        var traitSuffix = string.IsNullOrEmpty(reserve.TraitName) ? "" : $" [{reserve.TraitName}/熟練{reserve.CombatProficiency}]";
+        var accessorySuffix = reserve.EquippedAccessory is null ? "" : $" 飾:{reserve.EquippedAccessory}";
+        DisplayText = $"{reserve.Name} (Lv.{reserve.Level} HP:{reserve.CurrentHp}/{reserve.MaxHp}){traitSuffix}{accessorySuffix}";
         CanAdd = canAdd;
         CanSwap = leaderId.HasValue;
+        CanRetire = true;
         AddCommand = new RelayCommand(() => commands.AddToParty(reserve.PlayerId), () => canAdd);
         SwapWithLeaderCommand = new RelayCommand(
             () =>
@@ -76,6 +124,7 @@ public sealed class ReserveMemberRowViewModel
                     commands.SwapPartyMember(leaderId.Value, reserve.PlayerId);
             },
             () => leaderId.HasValue);
+        RetireCommand = new RelayCommand(() => commands.RetireAdventurer(reserve.PlayerId));
     }
 }
 
@@ -147,10 +196,31 @@ public partial class BasePanelViewModel : PanelViewModelBase
     private string _equippedArmorText = "防具: なし";
 
     [ObservableProperty]
+    private string _equippedAccessoryText = "装飾品: なし";
+
+    [ObservableProperty]
+    private string _equippedAccessoryDetailText = "";
+
+    [ObservableProperty]
+    private bool _hasEquippedAccessoryDetails;
+
+    [ObservableProperty]
     private bool _canUnequipWeapon;
 
     [ObservableProperty]
     private bool _canUnequipArmor;
+
+    [ObservableProperty]
+    private bool _canUnequipAccessory;
+
+    [ObservableProperty]
+    private bool _isAccessoryCurseBound;
+
+    [ObservableProperty]
+    private bool _canPurifyAccessory;
+
+    [ObservableProperty]
+    private string _purifyAccessoryLabel = "解呪して外す";
 
     [ObservableProperty]
     private bool _canEnhanceWeapon;
@@ -226,8 +296,20 @@ public partial class BasePanelViewModel : PanelViewModelBase
 
         EquippedWeaponText = $"武器: {player?.EquippedWeapon ?? "なし"}";
         EquippedArmorText = $"防具: {player?.EquippedArmor ?? "なし"}";
+        EquippedAccessoryText = $"装飾品: {player?.EquippedAccessory ?? "なし"}";
+        EquippedAccessoryDetailText = player?.EquippedAccessoryDetails ?? "";
+        HasEquippedAccessoryDetails = !string.IsNullOrEmpty(EquippedAccessoryDetailText);
+
         CanUnequipWeapon = player?.EquippedWeapon is not null;
         CanUnequipArmor = player?.EquippedArmor is not null;
+        IsAccessoryCurseBound = player?.IsAccessoryCurseBound == true;
+        CanUnequipAccessory = player?.EquippedAccessory is not null && !IsAccessoryCurseBound;
+
+        int purifyCost = player?.AccessoryCurseRemovalCost ?? 0;
+        PurifyAccessoryLabel = IsAccessoryCurseBound
+            ? $"解呪して外す ({purifyCost}G)"
+            : "解呪して外す";
+        CanPurifyAccessory = IsAccessoryCurseBound && state.PartyTotalGold >= purifyCost;
 
         int weaponUpgradeLevel = player?.WeaponUpgradeLevel ?? 0;
         int enhanceOreCost = 1 + weaponUpgradeLevel;
@@ -242,7 +324,8 @@ public partial class BasePanelViewModel : PanelViewModelBase
         {
             foreach (var item in state.AvailableItems.Where(i => i.Category == ItemCategory.Equipment))
             {
-                EquippableItems.Add(new EquipmentItemRowViewModel(item, _leaderId.Value, Commands));
+                bool canEquipItem = !(item.Slot == EquipmentSlot.Accessory && IsAccessoryCurseBound);
+                EquippableItems.Add(new EquipmentItemRowViewModel(item, _leaderId.Value, Commands, canEquipItem));
             }
         }
 
@@ -257,9 +340,11 @@ public partial class BasePanelViewModel : PanelViewModelBase
 
         PartyMembers.Clear();
         bool canRemove = state.Players.Count > 1;
+        int totalRosterCount = state.Players.Count + (state.ReservePlayers?.Count ?? 0);
+        bool canRetirePartyMember = totalRosterCount > 1;
         foreach (var member in state.Players)
         {
-            PartyMembers.Add(new PartyMemberRowViewModel(member, canRemove, Commands));
+            PartyMembers.Add(new PartyMemberRowViewModel(member, canRemove, canRetirePartyMember, Commands));
         }
 
         ReserveMembers.Clear();
@@ -326,6 +411,24 @@ public partial class BasePanelViewModel : PanelViewModelBase
         if (_leaderId.HasValue)
         {
             Commands.UnequipItem(_leaderId.Value, EquipmentSlot.Armor);
+        }
+    }
+
+    [RelayCommand]
+    private void UnequipAccessory()
+    {
+        if (_leaderId.HasValue)
+        {
+            Commands.UnequipItem(_leaderId.Value, EquipmentSlot.Accessory);
+        }
+    }
+
+    [RelayCommand]
+    private void PurifyAccessory()
+    {
+        if (_leaderId.HasValue)
+        {
+            Commands.PurifyCursedRing(_leaderId.Value);
         }
     }
 

@@ -39,7 +39,8 @@ public class InBaseMode : IGameMode
             foreach (var player in session.Party.Members)
             {
                 if (player.CurrentHp >= player.TotalMaxHp) continue;
-                int healAmount = Math.Max(1, player.TotalMaxHp / 20) + session.Facilities.RecoveryHpBonusPerTick;
+                int baseHeal = Math.Max(1, player.TotalMaxHp / 20) + session.Facilities.RecoveryHpBonusPerTick;
+                int healAmount = Math.Max(1, baseHeal - player.CursedRecoveryPenalty);
                 player.Heal(healAmount);
                 session.AddToLog($"休息中… {player.Name} HP {healAmount} 回復（HP: {player.CurrentHp}/{player.TotalMaxHp}）");
             }

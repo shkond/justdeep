@@ -13,6 +13,8 @@ public class PlayerData
     public int Defense { get; set; }
     public int Experience { get; set; }
     public int Gold { get; set; }
+    public int CombatProficiency { get; set; }
+    public AdventurerTrait Trait { get; set; }
     public double CarryCapacity { get; set; }
     public InventoryContainerData? PersonalInventory { get; set; }
     public List<EquippedItemData> EquippedItems { get; set; } = [];
@@ -21,6 +23,8 @@ public class PlayerData
 public class EquippedItemData
 {
     public EquipmentSlot Slot { get; set; }
+    public Guid? InstanceId { get; set; }
     public string DefinitionId { get; set; } = "";
     public int UpgradeLevel { get; set; }
+    public CursedRingSaveData? CursedRing { get; set; }
 }

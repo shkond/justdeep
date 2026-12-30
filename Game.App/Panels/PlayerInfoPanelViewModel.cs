@@ -45,6 +45,10 @@ public partial class PlayerInfoPanelViewModel : PanelViewModelBase
                             $"経験値: {player.Experience}/{player.Level * 100}\n" +
                             $"ゴールド: {player.Gold}";
 
+                if (!string.IsNullOrEmpty(player.TraitName))
+                {
+                    stats += $"\n特性: {player.TraitName}\n熟練度: {player.CombatProficiency}";
+                }
                 if (player.EquippedWeapon is not null)
                 {
                     stats += $"\n武器: {player.EquippedWeapon}";
@@ -52,6 +56,14 @@ public partial class PlayerInfoPanelViewModel : PanelViewModelBase
                 if (player.EquippedArmor is not null)
                 {
                     stats += $"\n防具: {player.EquippedArmor}";
+                }
+                if (player.EquippedAccessory is not null)
+                {
+                    stats += $"\n装飾品: {player.EquippedAccessory}";
+                    if (!string.IsNullOrEmpty(player.EquippedAccessoryDetails))
+                    {
+                        stats += $"\n{player.EquippedAccessoryDetails}";
+                    }
                 }
 
                 return stats;

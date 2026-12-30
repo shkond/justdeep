@@ -7,19 +7,51 @@ namespace Game.Core.Items;
 /// </summary>
 public class ItemInstance
 {
+    public Guid InstanceId { get; }
     public string DefinitionId { get; }
     public int Quantity { get; set; }
     public int UpgradeLevel { get; set; }
+    public CursedRingData? CursedRing { get; set; }
+
+    public bool IsCursedRing => CursedRing is not null;
+    public bool IsCurseBound => CursedRing?.IsCurseBound == true;
 
     // ── Future extensions ──
     // public int? Durability { get; set; }
     // public ItemQuality Quality { get; set; }
     // public List<RandomModifier> Modifiers { get; set; }
 
-    public ItemInstance(string definitionId, int quantity = 1, int upgradeLevel = 0)
+    public ItemInstance(
+        string definitionId,
+        int quantity = 1,
+        int upgradeLevel = 0,
+        CursedRingData? cursedRing = null,
+        Guid? instanceId = null)
     {
+        InstanceId = instanceId ?? Guid.NewGuid();
         DefinitionId = definitionId;
         Quantity = quantity;
         UpgradeLevel = upgradeLevel;
+        CursedRing = cursedRing;
+    }
+
+    public ItemInstance CloneSingle()
+        => new(
+            DefinitionId,
+            quantity: 1,
+            upgradeLevel: UpgradeLevel,
+            cursedRing: CursedRing,
+            instanceId: Quantity == 1 ? InstanceId : Guid.NewGuid());
+
+    public string GetDisplayName(ItemDefinition? definition)
+    {
+        if (CursedRing is not null)
+        {
+            var genSuffix = CursedRing.Generation > 1 ? $" (第{CursedRing.Generation}代)" : "";
+            return $"{CursedRing.PredecessorName}の呪いの指輪{genSuffix}";
+        }
+
+        var baseName = definition?.Name ?? DefinitionId;
+        return UpgradeLevel > 0 ? $"{baseName} +{UpgradeLevel}" : baseName;
     }
 }

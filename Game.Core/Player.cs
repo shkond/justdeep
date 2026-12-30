@@ -13,6 +13,8 @@ public class Player
     public int Level { get; set; }
     public int Experience { get; set; }
     public int Gold { get; set; }
+    public int CombatProficiency { get; set; }
+    public AdventurerTrait Trait { get; set; }
 
     // ── Inventory capacity ──
     /// <summary>Maximum total weight the player can carry.</summary>
@@ -48,6 +50,8 @@ public class Player
         Defense = 5;
         Experience = 0;
         Gold = 50;
+        CombatProficiency = 0;
+        Trait = AdventurerTraitHelper.GetDefaultTrait(name);
         PersonalInventory = InventoryContainer.Create(InventoryKind.Personal, CarryCapacity);
     }
 
@@ -68,16 +72,49 @@ public class Player
     /// <summary>True when HP falls to 30% or below — signals retreat.</summary>
     public bool ShouldRetreat => ShouldRetreatAt(0.3);
 
+    // ── Cursed ring / proficiency bonuses ──
+
+    public CursedRingData? EquippedCursedRing
+        => Equipment.TryGetValue(EquipmentSlot.Accessory, out var item) ? item?.CursedRing : null;
+
+    public bool HasCursedRingEquipped => EquippedCursedRing is not null;
+
+    public int InheritedProficiencyBonus => EquippedCursedRing?.ProficiencyBonus ?? 0;
+
+    public int EffectiveProficiency => CombatProficiency + InheritedProficiencyBonus;
+
+    public int ProficiencyAttackBonus => EffectiveProficiency / 5;
+
+    public int ExpGainBonusPercent => EquippedCursedRing?.ExpGainBonusPercent ?? 0;
+
+    public int CursedRecoveryPenalty => EquippedCursedRing?.BaseRecoveryPenalty ?? 0;
+
+    public int CursedCombatRecoil => EquippedCursedRing?.CombatCurseRecoil ?? 0;
+
+    public bool IsSlotCurseBound(EquipmentSlot slot)
+        => Equipment.TryGetValue(slot, out var item) && item is not null && item.IsCurseBound;
+
+    public void GainProficiency(int amount)
+    {
+        if (amount > 0)
+        {
+            CombatProficiency += amount;
+        }
+    }
+
     // ── Equipment stat bonuses ──
 
-    /// <summary>Sum of AttackBonus from all equipped items (including upgrade level).</summary>
-    public int EquipmentAttackBonus => ComputeEquipmentBonus((data, level) => data.GetEffectiveAttackBonus(level));
+    /// <summary>Sum of AttackBonus from all equipped items (including upgrade level and cursed ring bonuses).</summary>
+    public int EquipmentAttackBonus => ComputeEquipmentBonus((data, item) =>
+        data.GetEffectiveAttackBonus(item.UpgradeLevel) + (item.CursedRing?.AttackBonus ?? 0));
 
-    /// <summary>Sum of DefenseBonus from all equipped items (including upgrade level).</summary>
-    public int EquipmentDefenseBonus => ComputeEquipmentBonus((data, level) => data.GetEffectiveDefenseBonus(level));
+    /// <summary>Sum of DefenseBonus from all equipped items (including upgrade level and cursed ring bonuses).</summary>
+    public int EquipmentDefenseBonus => ComputeEquipmentBonus((data, item) =>
+        data.GetEffectiveDefenseBonus(item.UpgradeLevel) + (item.CursedRing?.DefenseBonus ?? 0));
 
-    /// <summary>Sum of HpBonus from all equipped items (including upgrade level).</summary>
-    public int EquipmentHpBonus => ComputeEquipmentBonus((data, level) => data.GetEffectiveHpBonus(level));
+    /// <summary>Sum of HpBonus from all equipped items (including upgrade level and cursed ring bonuses).</summary>
+    public int EquipmentHpBonus => ComputeEquipmentBonus((data, item) =>
+        data.GetEffectiveHpBonus(item.UpgradeLevel) + (item.CursedRing?.MaxHpBonus ?? 0));
 
     /// <summary>Base MaxHp + equipment HP bonus.</summary>
     public int TotalMaxHp => MaxHp + EquipmentHpBonus;
@@ -88,16 +125,14 @@ public class Player
     /// <summary>Base Defense + equipment bonus.</summary>
     public int TotalDefense => Defense + EquipmentDefenseBonus;
 
-    private int ComputeEquipmentBonus(Func<EquipmentData, int, int> selector)
+    private int ComputeEquipmentBonus(Func<EquipmentData, ItemInstance, int> selector)
     {
         int total = 0;
         foreach (var (slot, data) in _resolvedEquipment)
         {
             if (data is null) continue;
-            int upgradeLevel = Equipment.TryGetValue(slot, out var item) && item is not null
-                ? item.UpgradeLevel
-                : 0;
-            total += selector(data, upgradeLevel);
+            if (!Equipment.TryGetValue(slot, out var item) || item is null) continue;
+            total += selector(data, item);
         }
         return total;
     }
@@ -127,7 +162,12 @@ public class Player
 
     public void GainExperience(int exp)
     {
-        Experience += exp;
+        if (exp <= 0) return;
+
+        int bonus = ExpGainBonusPercent > 0
+            ? Math.Max(1, (int)Math.Floor(exp * (ExpGainBonusPercent / 100.0)))
+            : 0;
+        Experience += exp + bonus;
         CheckLevelUp();
     }
 
@@ -139,9 +179,10 @@ public class Player
             Experience -= expNeeded;
             Level++;
             MaxHp += 20;
-            CurrentHp = MaxHp;
+            CurrentHp = TotalMaxHp;
             Attack += 3;
             Defense += 2;
+            CombatProficiency += 2;
             CarryCapacity += 5;
             expNeeded = Level * 100;
         }
@@ -177,9 +218,19 @@ public class Player
     }
 
     /// <summary>
+    /// Whether the player can equip this specific item instance (including curse-binding check).
+    /// </summary>
+    public bool CanEquip(ItemInstance item, ItemRegistry registry)
+    {
+        var def = registry.Get(item.DefinitionId);
+        if (def is null || !CanEquip(def)) return false;
+        return !IsSlotCurseBound(def.EquipmentData!.Slot);
+    }
+
+    /// <summary>
     /// Equip an item. Returns the previously equipped item in that slot
     /// (null if slot was empty). Returns null and does nothing if the
-    /// item cannot be equipped.
+    /// item cannot be equipped or the slot is curse-bound.
     /// </summary>
     public ItemInstance? Equip(ItemInstance item, ItemRegistry registry)
     {
@@ -187,6 +238,8 @@ public class Player
         if (def is null || !CanEquip(def)) return null;
 
         var slot = def.EquipmentData!.Slot;
+        if (IsSlotCurseBound(slot)) return null;
+
         var previous = Equipment[slot];
 
         Equipment[slot] = item;
@@ -197,10 +250,14 @@ public class Player
 
     /// <summary>
     /// Remove the item in the given slot. Returns the removed item, or null.
+    /// When <paramref name="force"/> is false, curse-bound items cannot be removed.
     /// </summary>
-    public ItemInstance? Unequip(EquipmentSlot slot)
+    public ItemInstance? Unequip(EquipmentSlot slot, bool force = false)
     {
         var previous = Equipment[slot];
+        if (previous is null) return null;
+        if (!force && previous.IsCurseBound) return null;
+
         Equipment[slot] = null;
         _resolvedEquipment[slot] = null;
         if (CurrentHp > TotalMaxHp)

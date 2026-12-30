@@ -157,26 +157,48 @@ public static class UiStateProjection
             EquippedWeapon: FormatEquippedName(weaponItem, registry),
             EquippedArmor: FormatEquippedName(armorItem, registry),
             EquippedAccessory: FormatEquippedName(accessoryItem, registry),
-            WeaponUpgradeLevel: weaponItem?.UpgradeLevel ?? 0);
+            WeaponUpgradeLevel: weaponItem?.UpgradeLevel ?? 0,
+            CombatProficiency: p.EffectiveProficiency,
+            TraitName: AdventurerTraitHelper.GetDisplayName(p.Trait),
+            EquippedAccessoryDetails: accessoryItem?.CursedRing?.FormatDetailedEffects(),
+            IsAccessoryCurseBound: accessoryItem?.IsCurseBound == true,
+            AccessoryCurseRemovalCost: accessoryItem?.CursedRing?.CurseRemovalCost ?? 0);
     }
 
     private static string? FormatEquippedName(ItemInstance? item, ItemRegistry registry)
     {
         if (item is null) return null;
-        var name = registry.Get(item.DefinitionId)?.Name ?? item.DefinitionId;
-        return item.UpgradeLevel > 0 ? $"{name} +{item.UpgradeLevel}" : name;
+        return item.GetDisplayName(registry.Get(item.DefinitionId));
     }
 
     private static InventoryItemSnapshot[] ProjectAvailableItems(GameSession session, ItemRegistry registry)
     {
         var totals = new Dictionary<string, int>(StringComparer.Ordinal);
         var maxUpgrades = new Dictionary<string, int>(StringComparer.Ordinal);
+        var cursedRings = new List<InventoryItemSnapshot>();
 
         void Collect(InventoryContainer container)
         {
             foreach (var entry in container.Entries)
             {
                 if (entry.Quantity <= 0) continue;
+
+                if (entry.Item.IsCursedRing)
+                {
+                    var def = registry.Get(entry.DefinitionId);
+                    cursedRings.Add(new InventoryItemSnapshot(
+                        DefinitionId: entry.DefinitionId,
+                        Name: entry.Item.GetDisplayName(def),
+                        Category: def?.Category ?? ItemCategory.Equipment,
+                        Quantity: entry.Quantity,
+                        UpgradeLevel: entry.Item.UpgradeLevel,
+                        Slot: EquipmentSlot.Accessory,
+                        InstanceId: entry.Item.InstanceId,
+                        IsCursedRing: true,
+                        InheritanceSummary: entry.Item.CursedRing!.FormatDetailedEffects()));
+                    continue;
+                }
+
                 totals[entry.DefinitionId] = totals.GetValueOrDefault(entry.DefinitionId) + entry.Quantity;
                 var prevMax = maxUpgrades.GetValueOrDefault(entry.DefinitionId, -1);
                 if (entry.Item.UpgradeLevel > prevMax)
@@ -192,7 +214,7 @@ public static class UiStateProjection
             Collect(member.PersonalInventory);
         }
 
-        return totals
+        var standardItems = totals
             .OrderBy(kv => registry.Get(kv.Key)?.Category ?? ItemCategory.Material)
             .ThenBy(kv => kv.Key, StringComparer.Ordinal)
             .Select(kv =>
@@ -205,21 +227,22 @@ public static class UiStateProjection
                     Quantity: kv.Value,
                     UpgradeLevel: Math.Max(0, maxUpgrades.GetValueOrDefault(kv.Key, 0)),
                     Slot: def?.EquipmentData?.Slot);
-            })
-            .ToArray();
+            });
+
+        return standardItems.Concat(cursedRings).ToArray();
     }
 
     private static string FormatEntriesSummary(IEnumerable<InventoryEntry> entries, ItemRegistry registry)
     {
         var grouped = entries
-            .GroupBy(e => e.DefinitionId)
-            .Select(g => (DefinitionId: g.Key, Quantity: g.Sum(x => x.Quantity)))
+            .GroupBy(e => e.Item.GetDisplayName(registry.Get(e.DefinitionId)))
+            .Select(g => (DisplayName: g.Key, Quantity: g.Sum(x => x.Quantity)))
             .Where(x => x.Quantity > 0)
             .ToList();
 
         if (grouped.Count == 0) return "";
 
         return string.Join("、", grouped.Select(x =>
-            $"{registry.Get(x.DefinitionId)?.Name ?? x.DefinitionId} x{x.Quantity}"));
+            $"{x.DisplayName} x{x.Quantity}"));
     }
 }

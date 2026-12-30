@@ -41,7 +41,9 @@ public class InventoryContainerData
 /// </summary>
 public class InventoryEntryData
 {
+    public Guid? InstanceId { get; set; }
     public string DefinitionId { get; set; } = "";
     public int Quantity { get; set; }
     public int UpgradeLevel { get; set; }
+    public CursedRingSaveData? CursedRing { get; set; }
 }

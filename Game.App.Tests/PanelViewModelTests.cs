@@ -20,7 +20,9 @@ public class StubGameCommands : IGameCommands
     public int LoadGameCallCount { get; private set; }
     public List<Guid> UsePotionTargets { get; } = [];
     public List<(Guid PlayerId, string DefId)> EquipCalls { get; } = [];
+    public List<(Guid PlayerId, Guid InstanceId)> EquipInstanceCalls { get; } = [];
     public List<(Guid PlayerId, EquipmentSlot Slot)> UnequipCalls { get; } = [];
+    public List<Guid> PurifyCalls { get; } = [];
     public List<(string DefId, int Quantity)> BuyCalls { get; } = [];
     public int LeaveShopCallCount { get; private set; }
     public List<string> CraftCalls { get; } = [];
@@ -29,6 +31,7 @@ public class StubGameCommands : IGameCommands
     public List<Guid> AddToPartyCalls { get; } = [];
     public List<Guid> RemoveFromPartyCalls { get; } = [];
     public List<(Guid PartyId, Guid ReserveId)> SwapCalls { get; } = [];
+    public List<Guid> RetireCalls { get; } = [];
     public List<FacilityType> UpgradeFacilityCalls { get; } = [];
     public List<bool> AutoRelaunchCalls { get; } = [];
     public List<double> RetreatThresholdCalls { get; } = [];
@@ -45,7 +48,9 @@ public class StubGameCommands : IGameCommands
     public void LaunchExpedition() => LaunchExpeditionCallCount++;
     public void Retreat() => RetreatCallCount++;
     public void EquipItem(Guid playerId, string definitionId) => EquipCalls.Add((playerId, definitionId));
+    public void EquipItemInstance(Guid playerId, Guid instanceId) => EquipInstanceCalls.Add((playerId, instanceId));
     public void UnequipItem(Guid playerId, EquipmentSlot slot) => UnequipCalls.Add((playerId, slot));
+    public void PurifyCursedRing(Guid playerId) => PurifyCalls.Add(playerId);
     public void BuyShopItem(string definitionId, int quantity = 1) => BuyCalls.Add((definitionId, quantity));
     public void LeaveShop() => LeaveShopCallCount++;
     public void CraftItem(string recipeId) => CraftCalls.Add(recipeId);
@@ -54,6 +59,7 @@ public class StubGameCommands : IGameCommands
     public void AddToParty(Guid reservePlayerId) => AddToPartyCalls.Add(reservePlayerId);
     public void RemoveFromParty(Guid partyPlayerId) => RemoveFromPartyCalls.Add(partyPlayerId);
     public void SwapPartyMember(Guid partyPlayerId, Guid reservePlayerId) => SwapCalls.Add((partyPlayerId, reservePlayerId));
+    public void RetireAdventurer(Guid playerId) => RetireCalls.Add(playerId);
     public void UpgradeFacility(FacilityType facilityType) => UpgradeFacilityCalls.Add(facilityType);
     public void SetAutoRelaunchInBase(bool enabled) => AutoRelaunchCalls.Add(enabled);
     public void SaveGame() => SaveGameCallCount++;
@@ -799,5 +805,145 @@ public class PanelViewModelTests
         Assert.Equal([0.45], commands.RetreatThresholdCalls);
         Assert.Equal([false], commands.AutoReexpeditionCalls);
         Assert.Equal("撤退HPしきい値: 45%", vm.RetreatHpThresholdText);
+    }
+
+    // ══════════════════════════════════════════════
+    //  Phase 2 Step 4: Cursed Ring & Retirement UI
+    // ══════════════════════════════════════════════
+
+    [Fact]
+    public void Base_CursedRingAndRetireCommands_RouteThroughIGameCommands()
+    {
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var vm = new BasePanelViewModel(store, commands);
+
+        var leader = MakePlayer(name: "Heir", gold: 200) with
+        {
+            EquippedAccessory = "Veteranの呪いの指輪",
+            EquippedAccessoryDetails = "前任:Veteran(Lv.4/熟練8/引退/第1代) | ATK+4 DEF+2 HP+10 熟練+4 EXP+13%",
+            IsAccessoryCurseBound = true,
+            AccessoryCurseRemovalCost = 70,
+            TraitName = "先陣の気概",
+            CombatProficiency = 4
+        };
+        var reserve = MakePlayer(name: "Recruit", gold: 0) with
+        {
+            TraitName = "不屈の守り",
+            CombatProficiency = 0
+        };
+        var ringInstanceId = Guid.NewGuid();
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = [leader],
+            ReservePlayers = [reserve],
+            PartyTotalGold = 200,
+            AvailableItems =
+            [
+                new InventoryItemSnapshot(
+                    DefinitionId: ItemRegistry.CursedRingDefinitionId,
+                    Name: "Otherの呪いの指輪",
+                    Category: ItemCategory.Equipment,
+                    Quantity: 1,
+                    UpgradeLevel: 0,
+                    Slot: EquipmentSlot.Accessory,
+                    InstanceId: ringInstanceId,
+                    IsCursedRing: true,
+                    InheritanceSummary: "前任:Other(Lv.3/戦死) | ATK+5")
+            ]
+        });
+
+        Assert.Contains("Veteranの呪いの指輪", vm.EquippedAccessoryText);
+        Assert.True(vm.HasEquippedAccessoryDetails);
+        Assert.Contains("前任:Veteran", vm.EquippedAccessoryDetailText);
+        Assert.True(vm.IsAccessoryCurseBound);
+        Assert.False(vm.CanUnequipAccessory);
+        Assert.True(vm.CanPurifyAccessory);
+        Assert.Contains("70G", vm.PurifyAccessoryLabel);
+
+        vm.PurifyAccessoryCommand.Execute(null);
+        Assert.Equal([leader.PlayerId], commands.PurifyCalls);
+
+        // Accessory row cannot be equipped while current accessory is curse-bound
+        Assert.Single(vm.EquippableItems);
+        Assert.False(vm.EquippableItems[0].CanEquip);
+        Assert.True(vm.EquippableItems[0].HasDetail);
+        Assert.Contains("【呪い】Otherの呪いの指輪", vm.EquippableItems[0].DisplayText);
+
+        // Retire buttons work for both party and reserve when total roster > 1
+        Assert.Single(vm.PartyMembers);
+        Assert.True(vm.PartyMembers[0].CanRetire);
+        vm.PartyMembers[0].RetireCommand.Execute(null);
+        Assert.Single(vm.ReserveMembers);
+        Assert.True(vm.ReserveMembers[0].CanRetire);
+        vm.ReserveMembers[0].RetireCommand.Execute(null);
+        Assert.Equal([leader.PlayerId, reserve.PlayerId], commands.RetireCalls);
+
+        // When accessory slot is unlocked, equipping a cursed ring routes to EquipItemInstance
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = [MakePlayer(name: "Heir", gold: 200)],
+            PartyTotalGold = 200,
+            AvailableItems =
+            [
+                new InventoryItemSnapshot(
+                    DefinitionId: ItemRegistry.CursedRingDefinitionId,
+                    Name: "Otherの呪いの指輪",
+                    Category: ItemCategory.Equipment,
+                    Quantity: 1,
+                    UpgradeLevel: 0,
+                    Slot: EquipmentSlot.Accessory,
+                    InstanceId: ringInstanceId,
+                    IsCursedRing: true,
+                    InheritanceSummary: "前任:Other(Lv.3/戦死) | ATK+5")
+            ]
+        });
+
+        Assert.True(vm.EquippableItems[0].CanEquip);
+        vm.EquippableItems[0].EquipCommand.Execute(null);
+        Assert.Single(commands.EquipInstanceCalls);
+        Assert.Equal(ringInstanceId, commands.EquipInstanceCalls[0].InstanceId);
+    }
+
+    [Fact]
+    public void UiStateProjection_ProjectsMultipleCursedRingsIndividually_AndPlayerInfoDisplaysAccessory()
+    {
+        var engine = new GameEngine();
+        engine.StartNewGame(["Alpha", "Beta"], seed: 42, startInBase: true);
+        var alpha = engine.Session.Party.Members[0];
+        var beta = engine.Session.Party.Members[1];
+        alpha.Level = 3;
+        alpha.CombatProficiency = 6;
+        beta.Level = 2;
+        beta.CombatProficiency = 3;
+
+        var ringA = CursedRingFactory.CreateFrom(alpha, InheritanceOrigin.Retirement);
+        var ringB = CursedRingFactory.CreateFrom(beta, InheritanceOrigin.Death);
+        var stash = engine.Session.GetSharedInventory(InventoryKind.Stash);
+        InventoryService.AddInstance(stash, ringA, engine.ItemRegistry);
+        InventoryService.AddInstance(stash, ringB, engine.ItemRegistry);
+
+        var stateBeforeEquip = UiStateProjection.FromEngine(engine);
+        var ringSnapshots = stateBeforeEquip.AvailableItems!
+            .Where(i => i.IsCursedRing)
+            .ToList();
+        Assert.Equal(2, ringSnapshots.Count);
+        Assert.Contains(ringSnapshots, r => r.InstanceId == ringA.InstanceId && r.Name.Contains("Alpha"));
+        Assert.Contains(ringSnapshots, r => r.InstanceId == ringB.InstanceId && r.Name.Contains("Beta"));
+        Assert.Contains("Alphaの呪いの指輪", stateBeforeEquip.StashSummary);
+        Assert.Contains("Betaの呪いの指輪", stateBeforeEquip.StashSummary);
+
+        Assert.True(engine.EquipItemInstance(alpha.Id, ringA.InstanceId));
+        var store = new UiStateStore();
+        var playerInfo = new PlayerInfoPanelViewModel(store, new StubGameCommands());
+        store.Update(UiStateProjection.FromEngine(engine));
+
+        Assert.Contains("特性:", playerInfo.PlayerStats);
+        Assert.Contains("熟練度:", playerInfo.PlayerStats);
+        Assert.Contains("装飾品: Alphaの呪いの指輪", playerInfo.PlayerStats);
+        Assert.Contains("前任:Alpha", playerInfo.PlayerStats);
     }
 }

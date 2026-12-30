@@ -51,13 +51,20 @@ public class InCombatMode : IGameMode
         // Party attacks
         foreach (var combatant in combatants)
         {
-            int effectiveAttack = combatant.TotalAttack + session.Facilities.CombatAttackBonus;
+            int effectiveAttack = combatant.TotalAttack + combatant.ProficiencyAttackBonus + session.Facilities.CombatAttackBonus;
             int damage = Math.Max(1, effectiveAttack - enemy.Defense);
             damage += engine.Rng.Next(-2, 3);
             damage = Math.Max(1, damage);
 
             enemy.TakeDamage(damage);
             session.AddToLog($"{combatant.Name}の攻撃！ {enemy.Name}に{damage}ダメージ！");
+
+            if (combatant.CursedCombatRecoil > 0 && combatant.CurrentHp > 1)
+            {
+                int recoil = Math.Min(combatant.CursedCombatRecoil, combatant.CurrentHp - 1);
+                combatant.CurrentHp -= recoil;
+                session.AddToLog($"呪いの指輪が{combatant.Name}の精気を蝕む…（HP -{recoil}）");
+            }
 
             if (!enemy.IsAlive)
             {
@@ -76,6 +83,17 @@ public class InCombatMode : IGameMode
 
         incomingTarget.TakeDamage(Math.Max(1, enemyDamage - session.Facilities.CombatDefenseBonus));
         session.AddToLog($"{enemy.Name}の攻撃！ {incomingTarget.Name}に{enemyDamage}ダメージ！");
+
+        if (!incomingTarget.IsAlive)
+        {
+            bool gameOver = engine.HandleAdventurerDeathInCombat(incomingTarget);
+            if (gameOver || session.CurrentStateId != GameState.InCombat)
+            {
+                session.CurrentEnemy = null;
+                _enemy = null;
+                return;
+            }
+        }
 
         if (session.Party.AllDown)
         {
@@ -115,6 +133,7 @@ public class InCombatMode : IGameMode
         session.AddToLog($"{enemy.Name}を倒した！");
         session.Party.DistributeExperience(enemy.ExpReward);
         session.Party.DistributeGold(enemy.GoldReward);
+        session.Party.ForEachAlive(m => m.GainProficiency(isBoss ? 3 : 1));
         session.AddToLog($"経験値 {enemy.ExpReward} と ゴールド {enemy.GoldReward} を獲得！");
 
         string dropId;

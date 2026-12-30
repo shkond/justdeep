@@ -309,6 +309,14 @@ public class GameEngine
             return false;
         }
 
+        var slot = def.EquipmentData!.Slot;
+        if (player.IsSlotCurseBound(slot) && player.Equipment[slot] is { } boundItem)
+        {
+            var boundName = boundItem.GetDisplayName(ItemRegistry.Get(boundItem.DefinitionId));
+            Session.AddToLog($"{player.Name}の『{boundName}』は呪いで固着しており付け替えできない！（拠点で解呪費用 {boundItem.CursedRing!.CurseRemovalCost}G が必要）");
+            return false;
+        }
+
         InventoryContainer? source = null;
         if (InventoryService.CountItem(player.PersonalInventory, definitionId) > 0)
         {
@@ -332,13 +340,89 @@ public class GameEngine
             ReturnUnequippedItem(player, previous);
         }
 
-        var upgradeSuffix = instance.UpgradeLevel > 0 ? $" +{instance.UpgradeLevel}" : "";
-        Session.AddToLog($"{player.Name}は{def.Name}{upgradeSuffix}を装備した。");
+        var displayName = instance.GetDisplayName(def);
+        Session.AddToLog($"{player.Name}は{displayName}を装備した。");
+        if (instance.IsCursedRing)
+        {
+            Session.AddToLog($"継承効果: {instance.CursedRing!.FormatShortEffects()}（呪いにより固着）");
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Equip a specific item instance by its unique <see cref="ItemInstance.InstanceId"/>
+    /// from personal inventory (or stash when at base).
+    /// </summary>
+    public bool EquipItemInstance(Guid playerId, Guid instanceId)
+    {
+        var player = FindEditablePlayer(playerId);
+        if (player is null)
+        {
+            Session.AddToLog("対象の冒険者が見つかりません。");
+            return false;
+        }
+
+        InventoryContainer? source = null;
+        ItemInstance? target = InventoryService.FindInstanceById(player.PersonalInventory, instanceId);
+        if (target is not null)
+        {
+            source = player.PersonalInventory;
+        }
+        else if (Session.CurrentStateId == GameState.InBase)
+        {
+            var stash = Session.GetSharedInventory(InventoryKind.Stash);
+            target = InventoryService.FindInstanceById(stash, instanceId);
+            if (target is not null)
+            {
+                source = stash;
+            }
+        }
+
+        if (source is null || target is null)
+        {
+            Session.AddToLog("対象の装備が見つかりません。");
+            return false;
+        }
+
+        var def = ItemRegistry.Get(target.DefinitionId);
+        if (def is null || !player.CanEquip(def))
+        {
+            Session.AddToLog($"{player.Name}は '{target.GetDisplayName(def)}' を装備できない。");
+            return false;
+        }
+
+        var slot = def.EquipmentData!.Slot;
+        if (player.IsSlotCurseBound(slot) && player.Equipment[slot] is { } boundItem)
+        {
+            var boundName = boundItem.GetDisplayName(ItemRegistry.Get(boundItem.DefinitionId));
+            Session.AddToLog($"{player.Name}の『{boundName}』は呪いで固着しており付け替えできない！（拠点で解呪費用 {boundItem.CursedRing!.CurseRemovalCost}G が必要）");
+            return false;
+        }
+
+        if (!InventoryService.TryTakeInstanceById(source, instanceId, out var instance) || instance is null)
+        {
+            Session.AddToLog("対象の装備が見つかりません。");
+            return false;
+        }
+
+        var previous = player.Equip(instance, ItemRegistry);
+        if (previous is not null)
+        {
+            ReturnUnequippedItem(player, previous);
+        }
+
+        var displayName = instance.GetDisplayName(def);
+        Session.AddToLog($"{player.Name}は{displayName}を装備した。");
+        if (instance.IsCursedRing)
+        {
+            Session.AddToLog($"継承効果: {instance.CursedRing!.FormatShortEffects()}（呪いにより固着）");
+        }
         return true;
     }
 
     /// <summary>
     /// Unequip an item from the given slot and store it in stash (in base) or personal inventory.
+    /// Curse-bound items cannot be unequipped without purification at base.
     /// </summary>
     public bool UnequipItem(Guid playerId, EquipmentSlot slot)
     {
@@ -354,12 +438,62 @@ public class GameEngine
             return false;
         }
 
+        if (current.IsCurseBound)
+        {
+            var boundName = current.GetDisplayName(ItemRegistry.Get(current.DefinitionId));
+            Session.AddToLog($"{player.Name}の『{boundName}』は呪いで固着しており外せない！（拠点で解呪費用 {current.CursedRing!.CurseRemovalCost}G が必要）");
+            return false;
+        }
+
         var removed = player.Unequip(slot);
         if (removed is null) return false;
 
         ReturnUnequippedItem(player, removed);
         var def = ItemRegistry.Get(removed.DefinitionId);
-        Session.AddToLog($"{player.Name}は{def?.Name ?? removed.DefinitionId}を外した。");
+        Session.AddToLog($"{player.Name}は{removed.GetDisplayName(def)}を外した。");
+        return true;
+    }
+
+    /// <summary>
+    /// Purify and remove a curse-bound ring equipped on a player. Valid only in InBase state.
+    /// </summary>
+    public bool PurifyCursedRing(Guid playerId)
+    {
+        if (Session.CurrentStateId != GameState.InBase)
+        {
+            Session.AddToLog("呪いの指輪の解呪は拠点でのみ行える。");
+            return false;
+        }
+
+        var player = FindEditablePlayer(playerId);
+        if (player is null)
+        {
+            Session.AddToLog("対象の冒険者が見つかりません。");
+            return false;
+        }
+
+        if (!player.Equipment.TryGetValue(EquipmentSlot.Accessory, out var ring)
+            || ring is null
+            || !ring.IsCurseBound
+            || ring.CursedRing is null)
+        {
+            Session.AddToLog("解呪対象の呪いの指輪を装備していません。");
+            return false;
+        }
+
+        int cost = ring.CursedRing.CurseRemovalCost;
+        if (!Session.Party.SpendGold(cost))
+        {
+            Session.AddToLog($"解呪費用が足りません！（必要: {cost} ゴールド）");
+            return false;
+        }
+
+        var removed = player.Unequip(EquipmentSlot.Accessory, force: true);
+        if (removed is null) return false;
+
+        ReturnUnequippedItem(player, removed);
+        var displayName = removed.GetDisplayName(ItemRegistry.Get(removed.DefinitionId));
+        Session.AddToLog($"{player.Name}の『{displayName}』を解呪して外した！（-{cost} ゴールド）");
         return true;
     }
 
@@ -607,6 +741,12 @@ public class GameEngine
             return false;
         }
 
+        if (entry.Item.IsCursedRing)
+        {
+            Session.AddToLog("呪いの指輪は鍛冶強化できない。");
+            return false;
+        }
+
         if (entry.Quantity > 1)
         {
             int oreCost = 1 + entry.Item.UpgradeLevel;
@@ -738,6 +878,121 @@ public class GameEngine
         return true;
     }
 
+    /// <summary>
+    /// Retire an adventurer at base, salvaging equipment/inventory and storing a cursed ring in Stash.
+    /// </summary>
+    public bool RetireAdventurer(Guid playerId)
+        => RetireAdventurer(playerId, out _);
+
+    /// <summary>
+    /// Retire an adventurer at base and output the generated cursed ring instance.
+    /// </summary>
+    public bool RetireAdventurer(Guid playerId, out ItemInstance? createdRing)
+    {
+        createdRing = null;
+        if (Session.CurrentStateId != GameState.InBase)
+        {
+            Session.AddToLog("冒険者の引退は拠点でのみ行えます。");
+            return false;
+        }
+
+        var inParty = Session.Party.FindById(playerId) is not null;
+        var player = inParty
+            ? Session.Party.FindById(playerId)
+            : Session.ReserveMembers.FirstOrDefault(p => p.Id == playerId);
+
+        if (player is null)
+        {
+            Session.AddToLog("対象の冒険者が見つかりません。");
+            return false;
+        }
+
+        if (inParty && Session.Party.Members.Count == 1 && Session.ReserveMembers.Count == 0)
+        {
+            Session.AddToLog("他に冒険者がいないため引退できません。先に新しい冒険者を雇用してください。");
+            return false;
+        }
+
+        createdRing = CursedRingFactory.CreateFrom(player, InheritanceOrigin.Retirement);
+        SalvagePlayerItemsToStash(player);
+
+        if (!inParty)
+        {
+            Session.ReserveMembers.Remove(player);
+            if (player.Gold > 0)
+            {
+                Session.Party.Members[0].AddGold(player.Gold);
+                player.Gold = 0;
+            }
+        }
+        else if (Session.Party.Members.Count > 1)
+        {
+            Session.Party.RemoveMember(player.Id, out _);
+        }
+        else
+        {
+            var successor = Session.ReserveMembers.FirstOrDefault(r => r.IsAlive)
+                            ?? Session.ReserveMembers[0];
+            Session.ReserveMembers.Remove(successor);
+            Session.Party.SwapMember(player.Id, successor, out _);
+            Session.AddToLog($"{successor.Name}が後継者として遠征パーティを引き継いだ。");
+        }
+
+        var stash = Session.GetSharedInventory(InventoryKind.Stash);
+        InventoryService.AddInstance(stash, createdRing, ItemRegistry);
+
+        var ringName = createdRing.GetDisplayName(ItemRegistry.Get(createdRing.DefinitionId));
+        Session.AddToLog($"{player.Name}は引退し、『{ringName}』が倉庫に納められた。（{createdRing.CursedRing!.FormatShortEffects()}）");
+        return true;
+    }
+
+    /// <summary>
+    /// Handles an adventurer falling in combat: generates a cursed ring in Stash,
+    /// salvages items when applicable, and either continues, promotes a reserve member, or ends the run.
+    /// Returns true if the game transitioned to GameOver.
+    /// </summary>
+    internal bool HandleAdventurerDeathInCombat(Player fallen)
+    {
+        var stash = Session.GetSharedInventory(InventoryKind.Stash);
+        var createdRing = CursedRingFactory.CreateFrom(fallen, InheritanceOrigin.Death);
+        InventoryService.AddInstance(stash, createdRing, ItemRegistry);
+
+        var ringName = createdRing.GetDisplayName(ItemRegistry.Get(createdRing.DefinitionId));
+        Session.AddToLog($"{fallen.Name}は戦死した…『{ringName}』が倉庫へ届けられた。（{createdRing.CursedRing!.FormatShortEffects()}）");
+
+        if (!Session.Party.AllDown)
+        {
+            SalvagePlayerItemsToStash(fallen);
+            Session.Party.RemoveMember(fallen.Id, out _);
+            return false;
+        }
+
+        var successor = Session.ReserveMembers.FirstOrDefault(r => r.IsAlive);
+        if (successor is not null)
+        {
+            foreach (var member in Session.Party.Members.ToList())
+            {
+                SalvagePlayerItemsToStash(member);
+            }
+
+            Session.ReserveMembers.Remove(successor);
+            var otherDead = Session.Party.Members.Where(m => m.Id != fallen.Id).Select(m => m.Id).ToList();
+            Session.Party.SwapMember(fallen.Id, successor, out _);
+            foreach (var deadId in otherDead)
+            {
+                Session.Party.RemoveMember(deadId, out _);
+            }
+
+            Session.AddToLog($"遠征パーティは全滅したが、待機メンバー {successor.Name} が遺志を継いで拠点から再起する！");
+            TransitionTo(new InBaseMode());
+            return false;
+        }
+
+        Session.CurrentStateId = GameState.GameOver;
+        Session.AddToLog("パーティは力尽きた...");
+        return true;
+    }
+
     // ══════════════════════════════════════════════
     //  Base: Facilities & Expedition Control
     // ══════════════════════════════════════════════
@@ -802,6 +1057,23 @@ public class GameEngine
 
         void MoveAllFrom(InventoryContainer source)
         {
+            var uniqueEntries = source.Entries
+                .Where(e => e.Quantity > 0 && (e.Item.IsCursedRing || e.Item.UpgradeLevel > 0))
+                .ToList();
+
+            foreach (var entry in uniqueEntries)
+            {
+                var def = ItemRegistry.Get(entry.DefinitionId);
+                var result = InventoryService.AddInstance(stash, entry.Item, ItemRegistry);
+                if (result.Success)
+                {
+                    var key = entry.Item.GetDisplayName(def);
+                    movedByItem[key] = movedByItem.GetValueOrDefault(key) + entry.Quantity;
+                    totalMoved += entry.Quantity;
+                    source.Entries.Remove(entry);
+                }
+            }
+
             var grouped = source.Entries
                 .GroupBy(e => e.DefinitionId)
                 .Select(g => (DefinitionId: g.Key, Quantity: g.Sum(e => e.Quantity)))
@@ -814,7 +1086,8 @@ public class GameEngine
                 var result = InventoryService.MoveItem(source, stash, defId, qty, ItemRegistry);
                 if (result.Success)
                 {
-                    movedByItem[defId] = movedByItem.GetValueOrDefault(defId) + qty;
+                    var key = ItemRegistry.Get(defId)?.Name ?? defId;
+                    movedByItem[key] = movedByItem.GetValueOrDefault(key) + qty;
                     totalMoved += qty;
                 }
             }
@@ -833,7 +1106,7 @@ public class GameEngine
         if (totalMoved > 0)
         {
             var details = string.Join("、", movedByItem.Select(kv =>
-                $"{ItemRegistry.Get(kv.Key)?.Name ?? kv.Key} x{kv.Value}"));
+                $"{kv.Key} x{kv.Value}"));
             Session.LastSettlementSummary = details;
             Session.AddToLog($"戦利品を倉庫へ精算した: {details}");
         }
@@ -1037,6 +1310,12 @@ public class GameEngine
 
     private bool TryEnhanceInstance(ItemInstance item, string label)
     {
+        if (item.IsCursedRing)
+        {
+            Session.AddToLog("呪いの指輪は鍛冶強化できない。");
+            return false;
+        }
+
         int oreCost = 1 + item.UpgradeLevel;
         int goldCost = 30 * (1 + item.UpgradeLevel);
 
@@ -1050,6 +1329,37 @@ public class GameEngine
         item.UpgradeLevel++;
         Session.AddToLog($"{label}を +{item.UpgradeLevel} に強化した！（-{oreCost} 鉄鉱石, -{goldCost} G）");
         return true;
+    }
+
+    private void SalvagePlayerItemsToStash(Player player)
+    {
+        var stash = Session.GetSharedInventory(InventoryKind.Stash);
+
+        foreach (var slot in Enum.GetValues<EquipmentSlot>())
+        {
+            var removed = player.Unequip(slot, force: true);
+            if (removed is not null)
+            {
+                InventoryService.AddInstance(stash, removed, ItemRegistry);
+            }
+        }
+
+        var entriesCopy = player.PersonalInventory.Entries.ToList();
+        foreach (var entry in entriesCopy)
+        {
+            if (entry.Quantity <= 0) continue;
+
+            if (entry.Item.IsCursedRing || entry.Item.UpgradeLevel > 0)
+            {
+                InventoryService.AddInstance(stash, entry.Item, ItemRegistry);
+                player.PersonalInventory.Entries.Remove(entry);
+            }
+            else
+            {
+                InventoryService.MoveItem(
+                    player.PersonalInventory, stash, entry.DefinitionId, entry.Quantity, ItemRegistry);
+            }
+        }
     }
 
     // ── Restore helpers ──

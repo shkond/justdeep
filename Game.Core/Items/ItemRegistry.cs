@@ -6,6 +6,8 @@ namespace Game.Core.Items;
 /// </summary>
 public class ItemRegistry
 {
+    public const string CursedRingDefinitionId = "cursed_ring";
+
     private readonly Dictionary<string, ItemDefinition> _definitions = new();
 
     /// <summary>Register a definition. Overwrites if the ID already exists.</summary>
@@ -68,6 +70,23 @@ public class ItemRegistry
             basePrice: 15,
             tags: ["smelt", "craft", "ore"],
             materialData: new MaterialData(MaterialType: "Metal")));
+
+        // ── Equipment: 呪いの指輪 ──
+        registry.Register(new ItemDefinition(
+            id: CursedRingDefinitionId,
+            name: "呪いの指輪",
+            description: "倒れた、あるいは引退した冒険者の執念と能力の一部が宿る指輪。装備すると固着し、外すには拠点での解呪が必要。",
+            category: ItemCategory.Equipment,
+            maxStack: 1,
+            unitWeight: 0.2,
+            basePrice: 0,
+            tags: ["accessory", "ring", "cursed", "inheritance"],
+            equipmentData: new EquipmentData(
+                Slot: EquipmentSlot.Accessory,
+                AttackBonus: 0,
+                DefenseBonus: 0,
+                HpBonus: 0,
+                RequiredLevel: 1)));
 
         return registry;
     }

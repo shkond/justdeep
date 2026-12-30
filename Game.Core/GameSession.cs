@@ -167,6 +167,8 @@ public class GameSession
             Defense = player.Defense,
             Experience = player.Experience,
             Gold = player.Gold,
+            CombatProficiency = player.CombatProficiency,
+            Trait = player.Trait,
             CarryCapacity = player.CarryCapacity,
             PersonalInventory = ToContainerData(player.PersonalInventory),
         };
@@ -177,8 +179,10 @@ public class GameSession
             playerData.EquippedItems.Add(new EquippedItemData
             {
                 Slot = slot,
+                InstanceId = item.InstanceId,
                 DefinitionId = item.DefinitionId,
                 UpgradeLevel = item.UpgradeLevel,
+                CursedRing = ToCursedRingSaveData(item.CursedRing),
             });
         }
 
@@ -197,8 +201,14 @@ public class GameSession
             Defense = p.Defense,
             Experience = p.Experience,
             Gold = p.Gold,
+            CombatProficiency = p.CombatProficiency,
             CarryCapacity = p.CarryCapacity,
         };
+
+        if (p.Trait != AdventurerTrait.None)
+        {
+            player.Trait = p.Trait;
+        }
 
         // Resilience for broken/incomplete saves:
         // if personal inventory is missing, create a safe empty one.
@@ -223,7 +233,12 @@ public class GameSession
             foreach (var equipped in p.EquippedItems)
             {
                 if (string.IsNullOrWhiteSpace(equipped.DefinitionId)) continue;
-                var instance = new ItemInstance(equipped.DefinitionId, 1, equipped.UpgradeLevel);
+                var instance = new ItemInstance(
+                    equipped.DefinitionId,
+                    1,
+                    equipped.UpgradeLevel,
+                    FromCursedRingSaveData(equipped.CursedRing),
+                    equipped.InstanceId);
                 player.Equip(instance, registry);
             }
         }
@@ -243,9 +258,11 @@ public class GameSession
         {
             containerData.Entries.Add(new InventoryEntryData
             {
+                InstanceId = entry.Item.InstanceId,
                 DefinitionId = entry.DefinitionId,
                 Quantity = entry.Quantity,
                 UpgradeLevel = entry.Item.UpgradeLevel,
+                CursedRing = ToCursedRingSaveData(entry.Item.CursedRing),
             });
         }
 
@@ -258,9 +275,60 @@ public class GameSession
         foreach (var entryData in containerData.Entries)
         {
             container.Entries.Add(new InventoryEntry(
-                new ItemInstance(entryData.DefinitionId, entryData.Quantity, entryData.UpgradeLevel)));
+                new ItemInstance(
+                    entryData.DefinitionId,
+                    entryData.Quantity,
+                    entryData.UpgradeLevel,
+                    FromCursedRingSaveData(entryData.CursedRing),
+                    entryData.InstanceId)));
         }
 
         return container;
+    }
+
+    private static CursedRingSaveData? ToCursedRingSaveData(CursedRingData? data)
+    {
+        if (data is null) return null;
+
+        return new CursedRingSaveData
+        {
+            PredecessorName = data.PredecessorName,
+            PredecessorLevel = data.PredecessorLevel,
+            PredecessorProficiency = data.PredecessorProficiency,
+            InheritedTrait = data.InheritedTrait,
+            Origin = data.Origin,
+            Generation = data.Generation,
+            AttackBonus = data.AttackBonus,
+            DefenseBonus = data.DefenseBonus,
+            MaxHpBonus = data.MaxHpBonus,
+            ProficiencyBonus = data.ProficiencyBonus,
+            ExpGainBonusPercent = data.ExpGainBonusPercent,
+            BaseRecoveryPenalty = data.BaseRecoveryPenalty,
+            CombatCurseRecoil = data.CombatCurseRecoil,
+            CurseRemovalCost = data.CurseRemovalCost,
+            IsCurseBound = data.IsCurseBound,
+        };
+    }
+
+    private static CursedRingData? FromCursedRingSaveData(CursedRingSaveData? data)
+    {
+        if (data is null) return null;
+
+        return new CursedRingData(
+            PredecessorName: data.PredecessorName,
+            PredecessorLevel: data.PredecessorLevel,
+            PredecessorProficiency: data.PredecessorProficiency,
+            InheritedTrait: data.InheritedTrait,
+            Origin: data.Origin,
+            Generation: data.Generation,
+            AttackBonus: data.AttackBonus,
+            DefenseBonus: data.DefenseBonus,
+            MaxHpBonus: data.MaxHpBonus,
+            ProficiencyBonus: data.ProficiencyBonus,
+            ExpGainBonusPercent: data.ExpGainBonusPercent,
+            BaseRecoveryPenalty: data.BaseRecoveryPenalty,
+            CombatCurseRecoil: data.CombatCurseRecoil,
+            CurseRemovalCost: data.CurseRemovalCost,
+            IsCurseBound: data.IsCurseBound);
     }
 }
