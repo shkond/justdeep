@@ -1,3 +1,4 @@
+using Game.Core.Automation;
 using Game.Core.Dungeon;
 using Game.Core.Items;
 using Game.Core.Save;
@@ -20,6 +21,9 @@ public class InDungeonMode : IGameMode
 
     public void ExecuteAction(GameSession session, GameEngine engine)
     {
+        AutomationRuleEvaluator.TryApplyAutoPotions(session, engine.Automation, engine.ItemRegistry);
+        AutomationRuleEvaluator.DiscardFilteredCarriedMaterials(session, engine.Automation, engine.ItemRegistry);
+
         var preRetreat = engine.GetAutoRetreatReason();
         if (preRetreat is not null)
         {
@@ -56,6 +60,9 @@ public class InDungeonMode : IGameMode
         // transitioned to combat/shopping — those modes handle their own transitions)
         if (engine.CurrentMode == this)
         {
+            AutomationRuleEvaluator.TryApplyAutoPotions(session, engine.Automation, engine.ItemRegistry);
+            AutomationRuleEvaluator.DiscardFilteredCarriedMaterials(session, engine.Automation, engine.ItemRegistry);
+
             var postRetreat = engine.GetAutoRetreatReason() ?? (lootOverflowed ? "インベントリ満杯" : null);
             if (postRetreat is not null)
             {
@@ -149,8 +156,22 @@ public class InDungeonMode : IGameMode
             ? ItemQualityHelper.RollQuality(session.CurrentFloor, engine.Rng)
             : ItemQuality.Normal;
 
-        int added = session.Party.AddLoot(itemId, qty, engine.ItemRegistry, quality);
+        bool overflowed = AutomationRuleEvaluator.CollectLootWithFilter(
+            session,
+            engine.Automation,
+            engine.ItemRegistry,
+            itemId,
+            qty,
+            quality,
+            out int added,
+            out bool rejectedByFilter);
         string itemName = ItemQualityHelper.FormatName(def?.Name ?? itemId, quality);
+
+        if (rejectedByFilter)
+        {
+            session.AddToLog($"宝箱を発見！ ゴールド {goldFound} を獲得！（品質フィルタにより {itemName} x{qty} を拾わなかった）");
+            return false;
+        }
 
         if (added == 0)
         {
@@ -165,6 +186,6 @@ public class InDungeonMode : IGameMode
             session.AddToLog($"宝箱を発見！ ゴールド {goldFound} と {itemName} x{added} を獲得！");
         }
 
-        return added < qty;
+        return overflowed;
     }
 }

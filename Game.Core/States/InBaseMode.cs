@@ -1,3 +1,4 @@
+using Game.Core.Automation;
 using Game.Core.Save;
 
 namespace Game.Core.States;
@@ -7,6 +8,8 @@ namespace Game.Core.States;
 /// </summary>
 public class InBaseMode : IGameMode
 {
+    private bool _loggedStandby;
+
     public GameState ModeId => GameState.InBase;
     public double ActionInterval => 0.5;  // 0.5s tick for smooth recovery
     public double ActionTimer { get; set; }
@@ -21,9 +24,11 @@ public class InBaseMode : IGameMode
     {
         ActionTimer = 0;
         RecoveryTimer = 0;
+        _loggedStandby = false;
         session.CurrentEnemy = null;
         session.RoomsExplored = 0;
         engine.SettleExpeditionLoot();
+        engine.ApplyBaseAutomationRules();
         IsFullyRecovered = session.Party.IsFullyHealed;
         session.AddToLog(IsFullyRecovered
             ? "拠点に到着。遠征の準備が整っている。"
@@ -33,9 +38,11 @@ public class InBaseMode : IGameMode
     public void ExecuteAction(GameSession session, GameEngine engine)
     {
         RecoveryTimer += ActionInterval;
+        engine.ApplyBaseAutomationRules();
 
         if (session.Party.NeedsRecovery)
         {
+            _loggedStandby = false;
             foreach (var player in session.Party.Members)
             {
                 if (player.CurrentHp >= player.TotalMaxHp) continue;
@@ -45,16 +52,36 @@ public class InBaseMode : IGameMode
                 session.AddToLog($"休息中… {player.Name} HP {healAmount} 回復（HP: {player.CurrentHp}/{player.TotalMaxHp}）");
             }
         }
-        else if (!IsFullyRecovered)
+        else
         {
+            bool justRecovered = !IsFullyRecovered;
             IsFullyRecovered = true;
-            if (session.AutoRelaunchInBase && engine.Automation.AutoReexpeditionEnabled)
+
+            int ownedPotions = engine.GetAvailableBaseItemCount(AutomationRuleEvaluator.HealingPotionId);
+            var decision = AutomationRuleEvaluator.EvaluateAutoReexpedition(
+                session,
+                engine.Automation,
+                ownedPotions);
+
+            if (decision.ShouldLaunch)
             {
-                session.AddToLog("HP全回復。再遠征を自動開始する。");
+                _loggedStandby = false;
+                session.AddToLog(justRecovered
+                    ? "HP全回復。再遠征を自動開始する。"
+                    : "拠点準備完了。再遠征を自動開始する。");
                 engine.LaunchExpedition();
             }
-            else
+            else if (decision.WaitingForRestock)
             {
+                if (!_loggedStandby)
+                {
+                    _loggedStandby = true;
+                    session.AddToLog($"HP全回復。ポーション補充未完了（{decision.OwnedPotions}/{decision.RequiredPotions}）のため自動再遠征を待機中。");
+                }
+            }
+            else if (justRecovered && !_loggedStandby)
+            {
+                _loggedStandby = true;
                 session.AddToLog("HP全回復。出撃待機中。");
             }
         }

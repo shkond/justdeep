@@ -123,7 +123,21 @@ public record UiState(
     // Deep progression / start floor selection
     int DeepestFloorReached = 1,
     int SelectedStartFloor = 1,
-    IReadOnlyList<int>? UnlockedStartFloors = null
+    IReadOnlyList<int>? UnlockedStartFloors = null,
+    // Phase 3 Step 4: Extended automation rules
+    bool TargetFloorRetreatEnabled = false,
+    int TargetFloor = 5,
+    bool AutoPotionEnabled = false,
+    double AutoPotionHpThreshold = 0.5,
+    bool LootQualityFilterEnabled = false,
+    ItemQuality MinimumLootQuality = ItemQuality.Normal,
+    bool AutoLeaveShopEnabled = false,
+    bool AutoSellEnabled = false,
+    ItemQuality AutoSellMaxQuality = ItemQuality.Poor,
+    bool AutoRestockPotionEnabled = false,
+    int AutoRestockPotionCount = 3,
+    bool RequirePotionRestockForReexpedition = false,
+    bool AutoSelectStartFloorEnabled = false
 )
 {
     /// <summary>Sensible default state for MainMenu before game start.</summary>
@@ -182,6 +196,19 @@ public record UiState(
                && SelectedCraftingSpecialization == other.SelectedCraftingSpecialization
                && DeepestFloorReached == other.DeepestFloorReached
                && SelectedStartFloor == other.SelectedStartFloor
+               && TargetFloorRetreatEnabled == other.TargetFloorRetreatEnabled
+               && TargetFloor == other.TargetFloor
+               && AutoPotionEnabled == other.AutoPotionEnabled
+               && AutoPotionHpThreshold.Equals(other.AutoPotionHpThreshold)
+               && LootQualityFilterEnabled == other.LootQualityFilterEnabled
+               && MinimumLootQuality == other.MinimumLootQuality
+               && AutoLeaveShopEnabled == other.AutoLeaveShopEnabled
+               && AutoSellEnabled == other.AutoSellEnabled
+               && AutoSellMaxQuality == other.AutoSellMaxQuality
+               && AutoRestockPotionEnabled == other.AutoRestockPotionEnabled
+               && AutoRestockPotionCount == other.AutoRestockPotionCount
+               && RequirePotionRestockForReexpedition == other.RequirePotionRestockForReexpedition
+               && AutoSelectStartFloorEnabled == other.AutoSelectStartFloorEnabled
                && NullableSequenceEqual(UnlockedStartFloors, other.UnlockedStartFloors)
                && Players.SequenceEqual(other.Players)
                && GameLog.SequenceEqual(other.GameLog)
@@ -223,6 +250,19 @@ public record UiState(
         hash.Add(SelectedCraftingSpecialization);
         hash.Add(DeepestFloorReached);
         hash.Add(SelectedStartFloor);
+        hash.Add(TargetFloorRetreatEnabled);
+        hash.Add(TargetFloor);
+        hash.Add(AutoPotionEnabled);
+        hash.Add(AutoPotionHpThreshold);
+        hash.Add(LootQualityFilterEnabled);
+        hash.Add(MinimumLootQuality);
+        hash.Add(AutoLeaveShopEnabled);
+        hash.Add(AutoSellEnabled);
+        hash.Add(AutoSellMaxQuality);
+        hash.Add(AutoRestockPotionEnabled);
+        hash.Add(AutoRestockPotionCount);
+        hash.Add(RequirePotionRestockForReexpedition);
+        hash.Add(AutoSelectStartFloorEnabled);
 
         AddSequenceHash(ref hash, UnlockedStartFloors);
 

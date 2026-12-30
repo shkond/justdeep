@@ -40,6 +40,14 @@ public class StubGameCommands : IGameCommands
     public List<double> RetreatThresholdCalls { get; } = [];
     public List<bool> AutoReturnCalls { get; } = [];
     public List<bool> AutoReexpeditionCalls { get; } = [];
+    public List<(bool Enabled, int? TargetFloor)> TargetFloorRetreatCalls { get; } = [];
+    public List<(bool Enabled, double? Threshold)> AutoPotionCalls { get; } = [];
+    public List<(bool Enabled, ItemQuality? MinQuality)> LootQualityFilterCalls { get; } = [];
+    public List<bool> AutoLeaveShopCalls { get; } = [];
+    public List<(bool Enabled, ItemQuality? MaxQuality)> AutoSellCalls { get; } = [];
+    public List<(bool Enabled, int? TargetCount)> AutoRestockPotionCalls { get; } = [];
+    public List<bool> RequirePotionRestockCalls { get; } = [];
+    public List<bool> AutoSelectStartFloorCalls { get; } = [];
 
     public void StartGame() => StartGameCallCount++;
     public void UsePotion(Guid playerId)
@@ -73,6 +81,14 @@ public class StubGameCommands : IGameCommands
     public void SetRetreatHpThreshold(double threshold) => RetreatThresholdCalls.Add(threshold);
     public void SetAutoReturnEnabled(bool enabled) => AutoReturnCalls.Add(enabled);
     public void SetAutoReexpeditionEnabled(bool enabled) => AutoReexpeditionCalls.Add(enabled);
+    public void SetTargetFloorRetreat(bool enabled, int? targetFloor = null) => TargetFloorRetreatCalls.Add((enabled, targetFloor));
+    public void SetAutoPotion(bool enabled, double? hpThreshold = null) => AutoPotionCalls.Add((enabled, hpThreshold));
+    public void SetLootQualityFilter(bool enabled, ItemQuality? minimumQuality = null) => LootQualityFilterCalls.Add((enabled, minimumQuality));
+    public void SetAutoLeaveShopEnabled(bool enabled) => AutoLeaveShopCalls.Add(enabled);
+    public void SetAutoSell(bool enabled, ItemQuality? maxQuality = null) => AutoSellCalls.Add((enabled, maxQuality));
+    public void SetAutoRestockPotion(bool enabled, int? targetCount = null) => AutoRestockPotionCalls.Add((enabled, targetCount));
+    public void SetRequirePotionRestockForReexpedition(bool enabled) => RequirePotionRestockCalls.Add(enabled);
+    public void SetAutoSelectStartFloorEnabled(bool enabled) => AutoSelectStartFloorCalls.Add(enabled);
 }
 
 public class PanelViewModelTests
@@ -1144,5 +1160,124 @@ public class PanelViewModelTests
         // SelectedStartFloor change notifies
         store.Update(updatedUnlocked with { SelectedStartFloor = 6 });
         Assert.Equal(5, notifyCount);
+    }
+
+    // ══════════════════════════════════════════════
+    //  Phase 3 Step 4: Extended Automation UI
+    // ══════════════════════════════════════════════
+
+    [Fact]
+    public void Automation_ExtendedFields_StoreSyncDoesNotEchoAndUserChangesInvokeCommands()
+    {
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var vm = new AutomationPanelViewModel(store, commands);
+
+        store.Update(MakeState(GameState.InDungeon) with
+        {
+            TargetFloorRetreatEnabled = true,
+            TargetFloor = 8,
+            AutoPotionEnabled = true,
+            AutoPotionHpThreshold = 0.65,
+            LootQualityFilterEnabled = true,
+            MinimumLootQuality = ItemQuality.Fine,
+            AutoLeaveShopEnabled = true,
+            AutoSellEnabled = true,
+            AutoSellMaxQuality = ItemQuality.Normal,
+            AutoRestockPotionEnabled = true,
+            AutoRestockPotionCount = 5,
+            RequirePotionRestockForReexpedition = true,
+            AutoSelectStartFloorEnabled = true
+        });
+
+        Assert.True(vm.TargetFloorRetreatEnabled);
+        Assert.Equal(8, vm.TargetFloorValue);
+        Assert.Equal("目標階層: 第8階", vm.TargetFloorText);
+        Assert.True(vm.AutoPotionEnabled);
+        Assert.Equal(65, vm.AutoPotionHpThresholdPercent);
+        Assert.Equal("ポーション使用HP: 65%", vm.AutoPotionHpThresholdText);
+        Assert.True(vm.LootQualityFilterEnabled);
+        Assert.Equal(ItemQuality.Fine, vm.SelectedLootQualityOption.Quality);
+        Assert.True(vm.AutoLeaveShopEnabled);
+        Assert.True(vm.AutoSellEnabled);
+        Assert.Equal(ItemQuality.Normal, vm.SelectedAutoSellQualityOption.Quality);
+        Assert.True(vm.AutoRestockPotionEnabled);
+        Assert.Equal(5, vm.AutoRestockPotionCountValue);
+        Assert.Equal("補充目標数: 5個", vm.AutoRestockPotionCountText);
+        Assert.True(vm.RequirePotionRestockForReexpedition);
+        Assert.True(vm.AutoSelectStartFloorEnabled);
+
+        Assert.Empty(commands.TargetFloorRetreatCalls);
+        Assert.Empty(commands.AutoPotionCalls);
+        Assert.Empty(commands.LootQualityFilterCalls);
+        Assert.Empty(commands.AutoLeaveShopCalls);
+        Assert.Empty(commands.AutoSellCalls);
+        Assert.Empty(commands.AutoRestockPotionCalls);
+        Assert.Empty(commands.RequirePotionRestockCalls);
+        Assert.Empty(commands.AutoSelectStartFloorCalls);
+
+        // User changes dispatch commands
+        vm.TargetFloorRetreatEnabled = false;
+        vm.TargetFloorValue = 12;
+        vm.AutoPotionEnabled = false;
+        vm.AutoPotionHpThresholdPercent = 40;
+        vm.LootQualityFilterEnabled = false;
+        vm.SelectedLootQualityOption = vm.LootQualityOptions.Single(o => o.Quality == ItemQuality.Rare);
+        vm.AutoLeaveShopEnabled = false;
+        vm.AutoSellEnabled = false;
+        vm.SelectedAutoSellQualityOption = vm.AutoSellQualityOptions.Single(o => o.Quality == ItemQuality.Fine);
+        vm.AutoRestockPotionEnabled = false;
+        vm.AutoRestockPotionCountValue = 9;
+        vm.RequirePotionRestockForReexpedition = false;
+        vm.AutoSelectStartFloorEnabled = false;
+
+        Assert.Equal([(false, 8), (false, 12)], commands.TargetFloorRetreatCalls);
+        Assert.Equal([(false, 0.65), (false, 0.40)], commands.AutoPotionCalls);
+        Assert.Equal([(false, ItemQuality.Fine), (false, ItemQuality.Rare)], commands.LootQualityFilterCalls);
+        Assert.Equal([false], commands.AutoLeaveShopCalls);
+        Assert.Equal([(false, ItemQuality.Normal), (false, ItemQuality.Fine)], commands.AutoSellCalls);
+        Assert.Equal([(false, 5), (false, 9)], commands.AutoRestockPotionCalls);
+        Assert.Equal([false], commands.RequirePotionRestockCalls);
+        Assert.Equal([false], commands.AutoSelectStartFloorCalls);
+    }
+
+    [Fact]
+    public void UiStateStore_DetectsChangesToAllExtendedAutomationFields()
+    {
+        var store = new UiStateStore();
+        int notifyCount = 0;
+        store.Subscribe(_ => notifyCount++);
+
+        var current = MakeState(GameState.InBase);
+        store.Update(current);
+        int baseline = notifyCount;
+
+        // Identical state must not notify
+        store.Update(current with { });
+        Assert.Equal(baseline, notifyCount);
+
+        var updates = new Func<UiState, UiState>[]
+        {
+            s => s with { TargetFloorRetreatEnabled = true },
+            s => s with { TargetFloor = 10 },
+            s => s with { AutoPotionEnabled = true },
+            s => s with { AutoPotionHpThreshold = 0.7 },
+            s => s with { LootQualityFilterEnabled = true },
+            s => s with { MinimumLootQuality = ItemQuality.Fine },
+            s => s with { AutoLeaveShopEnabled = true },
+            s => s with { AutoSellEnabled = true },
+            s => s with { AutoSellMaxQuality = ItemQuality.Normal },
+            s => s with { AutoRestockPotionEnabled = true },
+            s => s with { AutoRestockPotionCount = 6 },
+            s => s with { RequirePotionRestockForReexpedition = true },
+            s => s with { AutoSelectStartFloorEnabled = true },
+        };
+
+        for (int i = 0; i < updates.Length; i++)
+        {
+            current = updates[i](current);
+            store.Update(current);
+            Assert.Equal(baseline + i + 1, notifyCount);
+        }
     }
 }

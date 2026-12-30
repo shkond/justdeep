@@ -1,3 +1,4 @@
+using Game.Core.Automation;
 using Game.Core.Items;
 using Game.Core.Save;
 
@@ -48,6 +49,9 @@ public class InCombatMode : IGameMode
             _enemy = null;
             return;
         }
+
+        // Priority 1 (Expedition): use auto-potions before attacking if already below threshold
+        AutomationRuleEvaluator.TryApplyAutoPotions(session, engine.Automation, engine.ItemRegistry);
 
         // Party attacks
         foreach (var combatant in combatants)
@@ -102,8 +106,13 @@ public class InCombatMode : IGameMode
             session.AddToLog("パーティは力尽きた...");
             session.CurrentEnemy = null;
             _enemy = null;
+            return;
         }
-        else if (engine.ShouldRetreat())
+
+        // Priority 1 (Expedition): recover with potion before checking HP retreat
+        AutomationRuleEvaluator.TryApplyAutoPotions(session, engine.Automation, engine.ItemRegistry);
+
+        if (engine.ShouldRetreat())
         {
             session.AddToLog("HP危険！ 戦闘を離脱して撤退を開始する！");
             session.CurrentEnemy = null;
@@ -155,10 +164,21 @@ public class InCombatMode : IGameMode
             ? ItemQualityHelper.RollQuality(session.CurrentFloor, engine.Rng, isBoss)
             : ItemQuality.Normal;
 
-        int added = session.Party.AddLoot(dropId, dropQty, engine.ItemRegistry, dropQuality);
-        bool lootOverflowed = added < dropQty;
+        bool lootOverflowed = AutomationRuleEvaluator.CollectLootWithFilter(
+            session,
+            engine.Automation,
+            engine.ItemRegistry,
+            dropId,
+            dropQty,
+            dropQuality,
+            out int added,
+            out bool rejectedByFilter);
         string dropName = ItemQualityHelper.FormatName(dropDef?.Name ?? dropId, dropQuality);
-        if (added > 0 && lootOverflowed)
+        if (rejectedByFilter)
+        {
+            session.AddToLog($"品質フィルタにより戦利品 {dropName} x{dropQty} を拾わなかった。");
+        }
+        else if (added > 0 && lootOverflowed)
         {
             session.AddToLog($"戦利品を獲得: {dropName} x{added}（一部持ちきれず）");
         }
@@ -191,7 +211,11 @@ public class InCombatMode : IGameMode
         session.CurrentEnemy = null;
         _enemy = null;
 
-        // Retreat if HP is critical or inventory is full after victory
+        // Recover with auto-potion and drop filtered materials before retreat evaluation
+        AutomationRuleEvaluator.TryApplyAutoPotions(session, engine.Automation, engine.ItemRegistry);
+        AutomationRuleEvaluator.DiscardFilteredCarriedMaterials(session, engine.Automation, engine.ItemRegistry);
+
+        // Retreat if HP is critical, target floor reached, or inventory is full after victory
         var retreatReason = engine.GetAutoRetreatReason() ?? (lootOverflowed ? "インベントリ満杯" : null);
         if (retreatReason is not null)
         {

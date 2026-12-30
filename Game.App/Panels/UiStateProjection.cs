@@ -140,7 +140,20 @@ public static class UiStateProjection
             SelectedCraftingSpecialization: s.SelectedCraftingSpecialization,
             DeepestFloorReached: s.DeepestFloorReached,
             SelectedStartFloor: s.SelectedStartFloor,
-            UnlockedStartFloors: engine.GetUnlockedStartFloors().ToArray()
+            UnlockedStartFloors: engine.GetUnlockedStartFloors().ToArray(),
+            TargetFloorRetreatEnabled: engine.Automation.TargetFloorRetreatEnabled,
+            TargetFloor: engine.Automation.TargetFloor,
+            AutoPotionEnabled: engine.Automation.AutoPotionEnabled,
+            AutoPotionHpThreshold: engine.Automation.AutoPotionHpThreshold,
+            LootQualityFilterEnabled: engine.Automation.LootQualityFilterEnabled,
+            MinimumLootQuality: engine.Automation.MinimumLootQuality,
+            AutoLeaveShopEnabled: engine.Automation.AutoLeaveShopEnabled,
+            AutoSellEnabled: engine.Automation.AutoSellEnabled,
+            AutoSellMaxQuality: engine.Automation.AutoSellMaxQuality,
+            AutoRestockPotionEnabled: engine.Automation.AutoRestockPotionEnabled,
+            AutoRestockPotionCount: engine.Automation.AutoRestockPotionCount,
+            RequirePotionRestockForReexpedition: engine.Automation.RequirePotionRestockForReexpedition,
+            AutoSelectStartFloorEnabled: engine.Automation.AutoSelectStartFloorEnabled
         );
     }
 

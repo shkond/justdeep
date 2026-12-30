@@ -6,6 +6,8 @@
 
     <StackPanel Spacing="6" IsVisible="{Binding IsVisible}">
         <TextBlock Text="自動化設定" FontSize="16" FontWeight="Bold"/>
+
+        <TextBlock Text="── 遠征ルール ──" FontSize="12" FontWeight="SemiBold"/>
         <CheckBox Content="自動帰還 (HP低下時)"
                   IsChecked="{Binding AutoReturnEnabled}"/>
         <TextBlock Text="{Binding RetreatHpThresholdText}" FontSize="12"/>
@@ -14,8 +16,68 @@
                 TickFrequency="5"
                 IsSnapToTickEnabled="True"
                 Value="{Binding RetreatHpThresholdPercent}"/>
+
+        <CheckBox Content="目標階層で自動撤退"
+                  IsChecked="{Binding TargetFloorRetreatEnabled}"/>
+        <TextBlock Text="{Binding TargetFloorText}" FontSize="12"/>
+        <Slider Minimum="1"
+                Maximum="50"
+                TickFrequency="1"
+                IsSnapToTickEnabled="True"
+                Value="{Binding TargetFloorValue}"/>
+
+        <CheckBox Content="ポーション自動使用"
+                  IsChecked="{Binding AutoPotionEnabled}"/>
+        <TextBlock Text="{Binding AutoPotionHpThresholdText}" FontSize="12"/>
+        <Slider Minimum="0"
+                Maximum="100"
+                TickFrequency="5"
+                IsSnapToTickEnabled="True"
+                Value="{Binding AutoPotionHpThresholdPercent}"/>
+
+        <CheckBox Content="低品質素材を拾わない"
+                  IsChecked="{Binding LootQualityFilterEnabled}"/>
+        <ComboBox ItemsSource="{Binding LootQualityOptions}"
+                  SelectedItem="{Binding SelectedLootQualityOption}"
+                  HorizontalAlignment="Stretch">
+            <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="panels:QualityFilterOption">
+                    <TextBlock Text="{Binding DisplayName}" FontSize="12"/>
+                </DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <CheckBox Content="ショップを自動通過"
+                  IsChecked="{Binding AutoLeaveShopEnabled}"/>
+
+        <TextBlock Text="── 拠点ルール ──" FontSize="12" FontWeight="SemiBold" Margin="0,4,0,0"/>
+        <CheckBox Content="帰還後に自動売却"
+                  IsChecked="{Binding AutoSellEnabled}"/>
+        <ComboBox ItemsSource="{Binding AutoSellQualityOptions}"
+                  SelectedItem="{Binding SelectedAutoSellQualityOption}"
+                  HorizontalAlignment="Stretch">
+            <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="panels:QualityFilterOption">
+                    <TextBlock Text="{Binding DisplayName}" FontSize="12"/>
+                </DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <CheckBox Content="ポーション自動補充"
+                  IsChecked="{Binding AutoRestockPotionEnabled}"/>
+        <TextBlock Text="{Binding AutoRestockPotionCountText}" FontSize="12"/>
+        <Slider Minimum="0"
+                Maximum="20"
+                TickFrequency="1"
+                IsSnapToTickEnabled="True"
+                Value="{Binding AutoRestockPotionCountValue}"/>
+
         <CheckBox Content="自動再遠征 (全回復後)"
                   IsChecked="{Binding AutoReexpeditionEnabled}"/>
+        <CheckBox Content="補充完了を再遠征条件にする"
+                  IsChecked="{Binding RequirePotionRestockForReexpedition}"/>
+        <CheckBox Content="出発階層を自動選択"
+                  IsChecked="{Binding AutoSelectStartFloorEnabled}"/>
     </StackPanel>
 
 </UserControl>

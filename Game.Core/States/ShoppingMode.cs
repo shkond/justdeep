@@ -42,6 +42,11 @@ public class ShoppingMode : IGameMode
     {
         // Progression is paused while shopping; keep snapshot in sync for save/load.
         SyncSnapshot(session);
+
+        if (engine.Automation.AutoLeaveShopEnabled)
+        {
+            engine.LeaveShop();
+        }
     }
 
     public void Exit(GameSession session, GameEngine engine)

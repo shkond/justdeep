@@ -1,3 +1,4 @@
+using Game.Core.Automation;
 using Game.Core.Items;
 
 namespace Game.Core.Dungeon;
@@ -96,8 +97,22 @@ public static class DungeonEventResolver
             ? ItemQualityHelper.RollQuality(session.CurrentFloor + 1, engine.Rng)
             : ItemQuality.Normal;
 
-        int added = session.Party.AddLoot(materialId, qty, engine.ItemRegistry, quality);
+        bool overflowed = AutomationRuleEvaluator.CollectLootWithFilter(
+            session,
+            engine.Automation,
+            engine.ItemRegistry,
+            materialId,
+            qty,
+            quality,
+            out int added,
+            out bool rejectedByFilter);
         string itemName = ItemQualityHelper.FormatName(def?.Name ?? materialId, quality);
+
+        if (rejectedByFilter)
+        {
+            session.AddToLog($"素材採掘ポイントを発見！ 品質フィルタにより {itemName} x{qty} を採掘しなかった。");
+            return false;
+        }
 
         if (added == 0)
         {
@@ -112,6 +127,6 @@ public static class DungeonEventResolver
             session.AddToLog($"素材採掘ポイントを発見！ {itemName} x{added} を採掘した！");
         }
 
-        return added < qty;
+        return overflowed;
     }
 }

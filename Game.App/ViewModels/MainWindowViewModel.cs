@@ -296,6 +296,54 @@ public partial class MainWindowViewModel : ViewModelBase, IGameCommands
         SyncUiState();
     }
 
+    public void SetTargetFloorRetreat(bool enabled, int? targetFloor = null)
+    {
+        _engine.SetTargetFloorRetreat(enabled, targetFloor);
+        SyncUiState();
+    }
+
+    public void SetAutoPotion(bool enabled, double? hpThreshold = null)
+    {
+        _engine.SetAutoPotion(enabled, hpThreshold);
+        SyncUiState();
+    }
+
+    public void SetLootQualityFilter(bool enabled, ItemQuality? minimumQuality = null)
+    {
+        _engine.SetLootQualityFilter(enabled, minimumQuality);
+        SyncUiState();
+    }
+
+    public void SetAutoLeaveShopEnabled(bool enabled)
+    {
+        _engine.SetAutoLeaveShopEnabled(enabled);
+        SyncUiState();
+    }
+
+    public void SetAutoSell(bool enabled, ItemQuality? maxQuality = null)
+    {
+        _engine.SetAutoSell(enabled, maxQuality);
+        SyncUiState();
+    }
+
+    public void SetAutoRestockPotion(bool enabled, int? targetCount = null)
+    {
+        _engine.SetAutoRestockPotion(enabled, targetCount);
+        SyncUiState();
+    }
+
+    public void SetRequirePotionRestockForReexpedition(bool enabled)
+    {
+        _engine.SetRequirePotionRestockForReexpedition(enabled);
+        SyncUiState();
+    }
+
+    public void SetAutoSelectStartFloorEnabled(bool enabled)
+    {
+        _engine.SetAutoSelectStartFloorEnabled(enabled);
+        SyncUiState();
+    }
+
     // ══════════════════════════════════════════════
     //  Tick loop — sync state to store
     // ══════════════════════════════════════════════

@@ -44,4 +44,12 @@ public interface IGameCommands
     void SetRetreatHpThreshold(double threshold);
     void SetAutoReturnEnabled(bool enabled);
     void SetAutoReexpeditionEnabled(bool enabled);
+    void SetTargetFloorRetreat(bool enabled, int? targetFloor = null);
+    void SetAutoPotion(bool enabled, double? hpThreshold = null);
+    void SetLootQualityFilter(bool enabled, ItemQuality? minimumQuality = null);
+    void SetAutoLeaveShopEnabled(bool enabled);
+    void SetAutoSell(bool enabled, ItemQuality? maxQuality = null);
+    void SetAutoRestockPotion(bool enabled, int? targetCount = null);
+    void SetRequirePotionRestockForReexpedition(bool enabled);
+    void SetAutoSelectStartFloorEnabled(bool enabled);
 }

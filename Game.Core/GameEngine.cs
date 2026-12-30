@@ -1,3 +1,4 @@
+using Game.Core.Automation;
 using Game.Core.Base;
 using Game.Core.Crafting;
 using Game.Core.Dungeon;
@@ -25,7 +26,7 @@ public class GameEngine
     public ItemRegistry ItemRegistry { get; private set; }
     public CraftingRegistry CraftingRegistry { get; private set; }
     public EnemyTableRegistry EnemyTableRegistry { get; private set; }
-    public AutomationStateData Automation { get; private set; } = new();
+    public AutomationSettings Automation { get; private set; } = new();
 
     public event Action? GameSaved;
 
@@ -154,13 +155,7 @@ public class GameEngine
     /// Evaluate whether the party should retreat based on current automation settings.
     /// </summary>
     public bool ShouldRetreat()
-    {
-        if (!Automation.AutoReturnEnabled)
-            return false;
-
-        double threshold = Math.Clamp(Automation.RetreatHpThreshold, 0.0, 1.0);
-        return Session.Party.ShouldRetreatAt(threshold);
-    }
+        => AutomationRuleEvaluator.ShouldRetreatByHp(Session, Automation);
 
     public void SetRetreatHpThreshold(double threshold)
     {
@@ -175,6 +170,66 @@ public class GameEngine
     public void SetAutoReexpeditionEnabled(bool enabled)
     {
         Automation.AutoReexpeditionEnabled = enabled;
+    }
+
+    public void SetTargetFloorRetreat(bool enabled, int? targetFloor = null)
+    {
+        Automation.TargetFloorRetreatEnabled = enabled;
+        if (targetFloor.HasValue)
+        {
+            Automation.TargetFloor = Math.Clamp(targetFloor.Value, 1, AutomationSettings.MaxTargetFloor);
+        }
+    }
+
+    public void SetAutoPotion(bool enabled, double? hpThreshold = null)
+    {
+        Automation.AutoPotionEnabled = enabled;
+        if (hpThreshold.HasValue)
+        {
+            Automation.AutoPotionHpThreshold = Math.Clamp(hpThreshold.Value, 0.0, 1.0);
+        }
+    }
+
+    public void SetLootQualityFilter(bool enabled, ItemQuality? minimumQuality = null)
+    {
+        Automation.LootQualityFilterEnabled = enabled;
+        if (minimumQuality.HasValue && Enum.IsDefined(minimumQuality.Value))
+        {
+            Automation.MinimumLootQuality = minimumQuality.Value;
+        }
+    }
+
+    public void SetAutoLeaveShopEnabled(bool enabled)
+    {
+        Automation.AutoLeaveShopEnabled = enabled;
+    }
+
+    public void SetAutoSell(bool enabled, ItemQuality? maxQuality = null)
+    {
+        Automation.AutoSellEnabled = enabled;
+        if (maxQuality.HasValue && Enum.IsDefined(maxQuality.Value))
+        {
+            Automation.AutoSellMaxQuality = maxQuality.Value;
+        }
+    }
+
+    public void SetAutoRestockPotion(bool enabled, int? targetCount = null)
+    {
+        Automation.AutoRestockPotionEnabled = enabled;
+        if (targetCount.HasValue)
+        {
+            Automation.AutoRestockPotionCount = Math.Clamp(targetCount.Value, 0, AutomationSettings.MaxRestockPotionCount);
+        }
+    }
+
+    public void SetRequirePotionRestockForReexpedition(bool enabled)
+    {
+        Automation.RequirePotionRestockForReexpedition = enabled;
+    }
+
+    public void SetAutoSelectStartFloorEnabled(bool enabled)
+    {
+        Automation.AutoSelectStartFloorEnabled = enabled;
     }
 
     public void UpdateAutomation(
@@ -570,9 +625,10 @@ public class GameEngine
         if (Session.CurrentStateId != GameState.Shopping) return;
 
         Session.AddToLog("ショップを出た。");
-        if (Session.Party.ShouldRetreat)
+        var retreatReason = GetAutoRetreatReason();
+        if (retreatReason is not null)
         {
-            Session.AddToLog("HP危険！ 撤退を開始する！");
+            Session.AddToLog($"{retreatReason}！ 撤退を開始する！");
             TransitionTo(ReturningMode.CreateForSession(Session));
         }
         else
@@ -747,15 +803,11 @@ public class GameEngine
     /// Returns the reason the party should automatically retreat, or null if continuing is safe.
     /// </summary>
     public string? GetAutoRetreatReason(bool includeInventoryCheck = true)
-    {
-        if (ShouldRetreat())
-            return "HP危険";
-
-        if (includeInventoryCheck && Session.Party.IsInventoryFull(ItemRegistry, InventoryRetreatThreshold))
-            return "インベントリ満杯";
-
-        return null;
-    }
+        => AutomationRuleEvaluator.EvaluateRetreat(
+            Session,
+            Automation,
+            ItemRegistry,
+            includeInventoryCheck)?.Reason;
 
     /// <summary>
     /// Manually trigger a retreat to base from dungeon exploration or combat.
@@ -1250,11 +1302,24 @@ public class GameEngine
     }
 
     /// <summary>
+    /// Execute base preparation automation rules (auto sell, auto restock, auto start floor).
+    /// Safe to call repeatedly while in base.
+    /// </summary>
+    public void ApplyBaseAutomationRules()
+    {
+        if (Session.CurrentStateId != GameState.InBase)
+            return;
+
+        AutomationRuleEvaluator.ExecuteBasePreparation(Session, Automation, ItemRegistry);
+    }
+
+    /// <summary>
     /// Launch a new expedition from base. Only valid in InBase state.
     /// </summary>
     public void LaunchExpedition()
     {
         if (Session.CurrentStateId != GameState.InBase) return;
+        ApplyBaseAutomationRules();
         int startFloor = DungeonProgression.NormalizeStartFloor(Session.SelectedStartFloor, Session.DeepestFloorReached);
         Session.SelectedStartFloor = startFloor;
         Session.CurrentFloor = startFloor;
@@ -1329,13 +1394,7 @@ public class GameEngine
             ComponentStates = Components
                 .Select(c => c.ToSaveData())
                 .ToList(),
-            AutomationState = new AutomationStateData
-            {
-                RetreatHpThreshold = Math.Clamp(Automation.RetreatHpThreshold, 0.0, 1.0),
-                AutoReturnEnabled = Automation.AutoReturnEnabled,
-                AutoReexpeditionEnabled = Automation.AutoReexpeditionEnabled,
-                TaskQueue = new List<string>(Automation.TaskQueue)
-            }
+            AutomationState = Automation.ToSaveData()
         };
     }
 
@@ -1350,14 +1409,7 @@ public class GameEngine
         Rng = XoshiroRng.FromState(data.RngState);
         Session = GameSession.FromSnapshot(data.SessionState, ItemRegistry);
 
-        var automation = data.AutomationState ?? new AutomationStateData();
-        Automation = new AutomationStateData
-        {
-            RetreatHpThreshold = Math.Clamp(automation.RetreatHpThreshold, 0.0, 1.0),
-            AutoReturnEnabled = automation.AutoReturnEnabled,
-            AutoReexpeditionEnabled = automation.AutoReexpeditionEnabled,
-            TaskQueue = new List<string>(automation.TaskQueue ?? [])
-        };
+        Automation = AutomationSettings.FromSaveData(data.AutomationState);
 
         // Restore mode from polymorphic DTO
         CurrentMode = data.ModeState switch
