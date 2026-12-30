@@ -49,7 +49,19 @@ public sealed class EquipmentItemRowViewModel
             DisplayText = $"{item.Name}{upgradeSuffix} x{item.Quantity}";
             DetailText = "";
             HasDetail = false;
-            EquipCommand = new RelayCommand(() => commands.EquipItem(targetPlayerId, item.DefinitionId), () => canEquip);
+            EquipCommand = new RelayCommand(
+                () =>
+                {
+                    if (item.InstanceId.HasValue)
+                    {
+                        commands.EquipItemInstance(targetPlayerId, item.InstanceId.Value);
+                    }
+                    else
+                    {
+                        commands.EquipItem(targetPlayerId, item.DefinitionId);
+                    }
+                },
+                () => canEquip);
         }
     }
 }

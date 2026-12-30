@@ -59,12 +59,24 @@ public static class InventoryService
             .Sum(e => e.Quantity);
 
     /// <summary>
-    /// Add items to a container. Merges into existing stacks where possible,
+    /// Return the total quantity of items with the given definition ID and quality.
+    /// </summary>
+    public static int CountItem(InventoryContainer container, string definitionId, ItemQuality quality)
+        => container.Entries
+            .Where(e => e.DefinitionId == definitionId && e.Item.Quality == quality)
+            .Sum(e => e.Quantity);
+
+    /// <summary>
+    /// Add items to a container. Merges into existing stacks with matching quality where possible,
     /// respecting <see cref="ItemDefinition.MaxStack"/>.
     /// Returns <see cref="TransferResult.Fail"/> if weight would be exceeded.
     /// </summary>
     public static TransferResult AddItem(
-        InventoryContainer container, string definitionId, int quantity, ItemRegistry registry)
+        InventoryContainer container,
+        string definitionId,
+        int quantity,
+        ItemRegistry registry,
+        ItemQuality quality = ItemQuality.Normal)
     {
         if (quantity <= 0)
             return TransferResult.Fail("Quantity must be positive.");
@@ -78,12 +90,13 @@ public static class InventoryService
 
         int remaining = quantity;
 
-        // Try to fill existing base-level stacks first
+        // Try to fill existing base-level stacks of matching quality first
         foreach (var entry in container.Entries)
         {
             if (remaining <= 0) break;
             if (entry.DefinitionId != definitionId) continue;
             if (entry.Item.UpgradeLevel != 0) continue;
+            if (entry.Item.Quality != quality) continue;
             if (entry.Item.CursedRing is not null) continue;
 
             int space = def.MaxStack - entry.Quantity;
@@ -98,7 +111,7 @@ public static class InventoryService
         while (remaining > 0)
         {
             int stackSize = Math.Min(def.MaxStack, remaining);
-            container.Entries.Add(InventoryEntry.Of(definitionId, stackSize));
+            container.Entries.Add(InventoryEntry.Of(definitionId, stackSize, quality));
             remaining -= stackSize;
         }
 
@@ -106,7 +119,7 @@ public static class InventoryService
     }
 
     /// <summary>
-    /// Add an <see cref="ItemInstance"/> to a container while preserving its UpgradeLevel, InstanceId, and CursedRing.
+    /// Add an <see cref="ItemInstance"/> to a container while preserving its UpgradeLevel, Quality, InstanceId, and CursedRing.
     /// </summary>
     public static TransferResult AddInstance(
         InventoryContainer container, ItemInstance instance, ItemRegistry registry)
@@ -123,7 +136,7 @@ public static class InventoryService
 
         if (instance.UpgradeLevel == 0 && !instance.IsCursedRing && def.MaxStack > 1)
         {
-            return AddItem(container, instance.DefinitionId, instance.Quantity, registry);
+            return AddItem(container, instance.DefinitionId, instance.Quantity, registry, instance.Quality);
         }
 
         if (instance.Quantity == 1)
@@ -135,7 +148,12 @@ public static class InventoryService
             for (int i = 0; i < instance.Quantity; i++)
             {
                 container.Entries.Add(new InventoryEntry(
-                    new ItemInstance(instance.DefinitionId, 1, instance.UpgradeLevel, instance.CursedRing)));
+                    new ItemInstance(
+                        instance.DefinitionId,
+                        1,
+                        instance.UpgradeLevel,
+                        instance.CursedRing,
+                        quality: instance.Quality)));
             }
         }
 
@@ -175,13 +193,14 @@ public static class InventoryService
     }
 
     /// <summary>
-    /// Remove and return a single item instance (preferring highest UpgradeLevel, then strongest cursed ring).
+    /// Remove and return a single item instance (preferring highest UpgradeLevel, then Quality, then strongest cursed ring).
     /// </summary>
     public static bool TryTakeOneInstance(
         InventoryContainer container, string definitionId, out ItemInstance? taken)
     {
         int bestIndex = -1;
         int bestUpgrade = int.MinValue;
+        int bestQuality = int.MinValue;
         int bestRingScore = int.MinValue;
 
         for (int i = 0; i < container.Entries.Count; i++)
@@ -189,14 +208,17 @@ public static class InventoryService
             var entry = container.Entries[i];
             if (entry.DefinitionId != definitionId || entry.Quantity <= 0) continue;
 
+            int qualityScore = (int)entry.Item.Quality;
             int ringScore = entry.Item.CursedRing is { } r
                 ? r.AttackBonus + r.DefenseBonus + r.MaxHpBonus / 10
                 : -1;
 
             if (entry.Item.UpgradeLevel > bestUpgrade
-                || (entry.Item.UpgradeLevel == bestUpgrade && ringScore > bestRingScore))
+                || (entry.Item.UpgradeLevel == bestUpgrade && qualityScore > bestQuality)
+                || (entry.Item.UpgradeLevel == bestUpgrade && qualityScore == bestQuality && ringScore > bestRingScore))
             {
                 bestUpgrade = entry.Item.UpgradeLevel;
+                bestQuality = qualityScore;
                 bestRingScore = ringScore;
                 bestIndex = i;
             }
@@ -229,12 +251,24 @@ public static class InventoryService
     /// </summary>
     public static TransferResult RemoveItem(
         InventoryContainer container, string definitionId, int quantity)
+        => RemoveItemCore(container, definitionId, quantity, qualityFilter: null);
+
+    /// <summary>
+    /// Remove items of a specific quality from a container. Removes from last matching stacks first.
+    /// Entries whose quantity reaches 0 are pruned.
+    /// </summary>
+    public static TransferResult RemoveItem(
+        InventoryContainer container, string definitionId, int quantity, ItemQuality quality)
+        => RemoveItemCore(container, definitionId, quantity, qualityFilter: quality);
+
+    private static TransferResult RemoveItemCore(
+        InventoryContainer container, string definitionId, int quantity, ItemQuality? qualityFilter)
     {
         if (quantity <= 0)
             return TransferResult.Fail("Quantity must be positive.");
 
         int available = container.Entries
-            .Where(e => e.DefinitionId == definitionId)
+            .Where(e => Matches(e, definitionId, qualityFilter))
             .Sum(e => e.Quantity);
 
         if (available < quantity)
@@ -246,7 +280,7 @@ public static class InventoryService
         for (int i = container.Entries.Count - 1; i >= 0 && remaining > 0; i--)
         {
             var entry = container.Entries[i];
-            if (entry.DefinitionId != definitionId) continue;
+            if (!Matches(entry, definitionId, qualityFilter)) continue;
 
             int toRemove = Math.Min(entry.Quantity, remaining);
             entry.Quantity -= toRemove;
@@ -264,8 +298,8 @@ public static class InventoryService
     // ══════════════════════════════════════════════
 
     /// <summary>
-    /// Move items between containers. Atomic — if adding to the
-    /// destination fails, the source is left unchanged.
+    /// Move items between containers while preserving instance metadata (Quality, UpgradeLevel, CursedRing).
+    /// Atomic — if adding to the destination fails, both containers are left unchanged.
     /// </summary>
     public static TransferResult MoveItem(
         InventoryContainer source,
@@ -273,13 +307,38 @@ public static class InventoryService
         string definitionId,
         int quantity,
         ItemRegistry registry)
+        => MoveItemCore(source, destination, definitionId, quantity, registry, qualityFilter: null);
+
+    /// <summary>
+    /// Move items of a specific quality between containers while preserving instance metadata.
+    /// Atomic — if adding to the destination fails, both containers are left unchanged.
+    /// </summary>
+    public static TransferResult MoveItem(
+        InventoryContainer source,
+        InventoryContainer destination,
+        string definitionId,
+        int quantity,
+        ItemRegistry registry,
+        ItemQuality quality)
+        => MoveItemCore(source, destination, definitionId, quantity, registry, qualityFilter: quality);
+
+    private static TransferResult MoveItemCore(
+        InventoryContainer source,
+        InventoryContainer destination,
+        string definitionId,
+        int quantity,
+        ItemRegistry registry,
+        ItemQuality? qualityFilter)
     {
         if (quantity <= 0)
             return TransferResult.Fail("Quantity must be positive.");
 
+        if (registry.Get(definitionId) is null)
+            return TransferResult.Fail($"Unknown item: {definitionId}");
+
         // Verify source has enough
         int available = source.Entries
-            .Where(e => e.DefinitionId == definitionId)
+            .Where(e => Matches(e, definitionId, qualityFilter))
             .Sum(e => e.Quantity);
 
         if (available < quantity)
@@ -289,19 +348,61 @@ public static class InventoryService
         if (!CanAdd(destination, definitionId, quantity, registry))
             return TransferResult.Fail("Destination weight limit exceeded.");
 
-        // Perform the transfer (remove then add)
-        var removeResult = RemoveItem(source, definitionId, quantity);
-        if (!removeResult.Success)
-            return removeResult;
+        // Snapshot source and destination for exact atomic rollback if any chunk fails
+        var sourceSnapshot = source.Entries.Select(e => (Entry: e, Quantity: e.Quantity)).ToList();
+        var destSnapshot = destination.Entries.Select(e => (Entry: e, Quantity: e.Quantity)).ToList();
 
-        var addResult = AddItem(destination, definitionId, quantity, registry);
-        if (!addResult.Success)
+        var chunks = new List<ItemInstance>();
+        int remaining = quantity;
+
+        for (int i = source.Entries.Count - 1; i >= 0 && remaining > 0; i--)
         {
-            // Rollback: put items back into source
-            AddItem(source, definitionId, quantity, registry);
-            return addResult;
+            var entry = source.Entries[i];
+            if (!Matches(entry, definitionId, qualityFilter)) continue;
+
+            int toTake = Math.Min(entry.Quantity, remaining);
+            var chunk = entry.Quantity == 1 && toTake == 1
+                ? entry.Item.CloneSingle()
+                : new ItemInstance(
+                    entry.DefinitionId,
+                    toTake,
+                    entry.Item.UpgradeLevel,
+                    entry.Item.CursedRing,
+                    quality: entry.Item.Quality);
+
+            chunks.Add(chunk);
+            entry.Quantity -= toTake;
+            remaining -= toTake;
+
+            if (entry.Quantity <= 0)
+                source.Entries.RemoveAt(i);
+        }
+
+        foreach (var chunk in chunks)
+        {
+            var addResult = AddInstance(destination, chunk, registry);
+            if (!addResult.Success)
+            {
+                RestoreSnapshot(source, sourceSnapshot);
+                RestoreSnapshot(destination, destSnapshot);
+                return addResult;
+            }
         }
 
         return TransferResult.Ok();
+    }
+
+    private static bool Matches(InventoryEntry entry, string definitionId, ItemQuality? qualityFilter)
+        => entry.DefinitionId == definitionId
+           && (!qualityFilter.HasValue || entry.Item.Quality == qualityFilter.Value);
+
+    private static void RestoreSnapshot(InventoryContainer container, List<(InventoryEntry Entry, int Quantity)> snapshot)
+    {
+        container.Entries.Clear();
+        foreach (var (entry, qty) in snapshot)
+        {
+            entry.Quantity = qty;
+            container.Entries.Add(entry);
+        }
     }
 }

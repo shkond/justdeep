@@ -1,3 +1,4 @@
+using Game.Core.Items;
 using Game.Core.Save;
 
 namespace Game.Core.States;
@@ -149,9 +150,14 @@ public class InCombatMode : IGameMode
             dropQty = engine.Rng.Next(1, 3);
         }
 
-        int added = session.Party.AddLoot(dropId, dropQty, engine.ItemRegistry);
+        var dropDef = engine.ItemRegistry.Get(dropId);
+        var dropQuality = ItemQualityHelper.SupportsQuality(dropDef)
+            ? ItemQualityHelper.RollQuality(session.CurrentFloor, engine.Rng, isBoss)
+            : ItemQuality.Normal;
+
+        int added = session.Party.AddLoot(dropId, dropQty, engine.ItemRegistry, dropQuality);
         bool lootOverflowed = added < dropQty;
-        string dropName = engine.ItemRegistry.Get(dropId)?.Name ?? dropId;
+        string dropName = ItemQualityHelper.FormatName(dropDef?.Name ?? dropId, dropQuality);
         if (added > 0 && lootOverflowed)
         {
             session.AddToLog($"戦利品を獲得: {dropName} x{added}（一部持ちきれず）");

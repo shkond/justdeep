@@ -45,5 +45,6 @@ public class InventoryEntryData
     public string DefinitionId { get; set; } = "";
     public int Quantity { get; set; }
     public int UpgradeLevel { get; set; }
+    public ItemQuality? Quality { get; set; }
     public CursedRingSaveData? CursedRing { get; set; }
 }

@@ -11,6 +11,7 @@ public class ItemInstance
     public string DefinitionId { get; }
     public int Quantity { get; set; }
     public int UpgradeLevel { get; set; }
+    public ItemQuality Quality { get; set; }
     public CursedRingData? CursedRing { get; set; }
 
     public bool IsCursedRing => CursedRing is not null;
@@ -18,7 +19,6 @@ public class ItemInstance
 
     // ── Future extensions ──
     // public int? Durability { get; set; }
-    // public ItemQuality Quality { get; set; }
     // public List<RandomModifier> Modifiers { get; set; }
 
     public ItemInstance(
@@ -26,12 +26,14 @@ public class ItemInstance
         int quantity = 1,
         int upgradeLevel = 0,
         CursedRingData? cursedRing = null,
-        Guid? instanceId = null)
+        Guid? instanceId = null,
+        ItemQuality quality = ItemQuality.Normal)
     {
         InstanceId = instanceId ?? Guid.NewGuid();
         DefinitionId = definitionId;
         Quantity = quantity;
         UpgradeLevel = upgradeLevel;
+        Quality = quality;
         CursedRing = cursedRing;
     }
 
@@ -41,7 +43,8 @@ public class ItemInstance
             quantity: 1,
             upgradeLevel: UpgradeLevel,
             cursedRing: CursedRing,
-            instanceId: Quantity == 1 ? InstanceId : Guid.NewGuid());
+            instanceId: Quantity == 1 ? InstanceId : Guid.NewGuid(),
+            quality: Quality);
 
     public string GetDisplayName(ItemDefinition? definition)
     {
@@ -52,6 +55,7 @@ public class ItemInstance
         }
 
         var baseName = definition?.Name ?? DefinitionId;
-        return UpgradeLevel > 0 ? $"{baseName} +{UpgradeLevel}" : baseName;
+        var qualifiedName = ItemQualityHelper.FormatName(baseName, Quality);
+        return UpgradeLevel > 0 ? $"{qualifiedName} +{UpgradeLevel}" : qualifiedName;
     }
 }

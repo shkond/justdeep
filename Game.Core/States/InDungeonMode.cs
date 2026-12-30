@@ -143,8 +143,13 @@ public class InDungeonMode : IGameMode
             qty = 1;
         }
 
-        int added = session.Party.AddLoot(itemId, qty, engine.ItemRegistry);
-        string itemName = engine.ItemRegistry.Get(itemId)?.Name ?? itemId;
+        var def = engine.ItemRegistry.Get(itemId);
+        var quality = ItemQualityHelper.SupportsQuality(def)
+            ? ItemQualityHelper.RollQuality(session.CurrentFloor, engine.Rng)
+            : ItemQuality.Normal;
+
+        int added = session.Party.AddLoot(itemId, qty, engine.ItemRegistry, quality);
+        string itemName = ItemQualityHelper.FormatName(def?.Name ?? itemId, quality);
 
         if (added == 0)
         {

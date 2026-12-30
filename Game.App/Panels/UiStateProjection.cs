@@ -173,8 +173,7 @@ public static class UiStateProjection
 
     private static InventoryItemSnapshot[] ProjectAvailableItems(GameSession session, ItemRegistry registry)
     {
-        var totals = new Dictionary<string, int>(StringComparer.Ordinal);
-        var maxUpgrades = new Dictionary<string, int>(StringComparer.Ordinal);
+        var groups = new Dictionary<(string DefinitionId, ItemQuality Quality), (int Quantity, int MaxUpgrade, Guid? EquipmentInstanceId)>();
         var cursedRings = new List<InventoryItemSnapshot>();
 
         void Collect(InventoryContainer container)
@@ -195,15 +194,36 @@ public static class UiStateProjection
                         Slot: EquipmentSlot.Accessory,
                         InstanceId: entry.Item.InstanceId,
                         IsCursedRing: true,
-                        InheritanceSummary: entry.Item.CursedRing!.FormatDetailedEffects()));
+                        InheritanceSummary: entry.Item.CursedRing!.FormatDetailedEffects(),
+                        Quality: entry.Item.Quality));
                     continue;
                 }
 
-                totals[entry.DefinitionId] = totals.GetValueOrDefault(entry.DefinitionId) + entry.Quantity;
-                var prevMax = maxUpgrades.GetValueOrDefault(entry.DefinitionId, -1);
-                if (entry.Item.UpgradeLevel > prevMax)
+                var entryDef = registry.Get(entry.DefinitionId);
+                bool isEquipment = entryDef?.Category == ItemCategory.Equipment;
+                var key = (entry.DefinitionId, entry.Item.Quality);
+
+                if (groups.TryGetValue(key, out var existing))
                 {
-                    maxUpgrades[entry.DefinitionId] = entry.Item.UpgradeLevel;
+                    int maxUpgrade = Math.Max(existing.MaxUpgrade, entry.Item.UpgradeLevel);
+                    Guid? instanceId = existing.EquipmentInstanceId;
+                    if (isEquipment && entry.Item.UpgradeLevel > existing.MaxUpgrade)
+                    {
+                        instanceId = entry.Item.InstanceId;
+                    }
+                    else if (isEquipment && instanceId is null)
+                    {
+                        instanceId = entry.Item.InstanceId;
+                    }
+
+                    groups[key] = (existing.Quantity + entry.Quantity, maxUpgrade, instanceId);
+                }
+                else
+                {
+                    groups[key] = (
+                        entry.Quantity,
+                        entry.Item.UpgradeLevel,
+                        isEquipment ? entry.Item.InstanceId : null);
                 }
             }
         }
@@ -214,19 +234,24 @@ public static class UiStateProjection
             Collect(member.PersonalInventory);
         }
 
-        var standardItems = totals
-            .OrderBy(kv => registry.Get(kv.Key)?.Category ?? ItemCategory.Material)
-            .ThenBy(kv => kv.Key, StringComparer.Ordinal)
+        var standardItems = groups
+            .OrderBy(kv => registry.Get(kv.Key.DefinitionId)?.Category ?? ItemCategory.Material)
+            .ThenBy(kv => kv.Key.DefinitionId, StringComparer.Ordinal)
+            .ThenByDescending(kv => kv.Key.Quality)
             .Select(kv =>
             {
-                var def = registry.Get(kv.Key);
+                var (defId, quality) = kv.Key;
+                var (quantity, maxUpgrade, instanceId) = kv.Value;
+                var def = registry.Get(defId);
                 return new InventoryItemSnapshot(
-                    DefinitionId: kv.Key,
-                    Name: def?.Name ?? kv.Key,
+                    DefinitionId: defId,
+                    Name: ItemQualityHelper.FormatName(def?.Name ?? defId, quality),
                     Category: def?.Category ?? ItemCategory.Material,
-                    Quantity: kv.Value,
-                    UpgradeLevel: Math.Max(0, maxUpgrades.GetValueOrDefault(kv.Key, 0)),
-                    Slot: def?.EquipmentData?.Slot);
+                    Quantity: quantity,
+                    UpgradeLevel: Math.Max(0, maxUpgrade),
+                    Slot: def?.EquipmentData?.Slot,
+                    InstanceId: instanceId,
+                    Quality: quality);
             });
 
         return standardItems.Concat(cursedRings).ToArray();

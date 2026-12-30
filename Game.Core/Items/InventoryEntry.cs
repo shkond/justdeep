@@ -22,12 +22,22 @@ public class InventoryEntry
         set => Item.Quantity = value;
     }
 
+    /// <summary>Quality tier of the held item.</summary>
+    public ItemQuality Quality
+    {
+        get => Item.Quality;
+        set => Item.Quality = value;
+    }
+
     public InventoryEntry(ItemInstance item)
     {
         Item = item;
     }
 
     /// <summary>Shorthand factory.</summary>
-    public static InventoryEntry Of(string definitionId, int quantity = 1)
-        => new(new ItemInstance(definitionId, quantity));
+    public static InventoryEntry Of(
+        string definitionId,
+        int quantity = 1,
+        ItemQuality quality = ItemQuality.Normal)
+        => new(new ItemInstance(definitionId, quantity, quality: quality));
 }

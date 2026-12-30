@@ -946,4 +946,46 @@ public class PanelViewModelTests
         Assert.Contains("装飾品: Alphaの呪いの指輪", playerInfo.PlayerStats);
         Assert.Contains("前任:Alpha", playerInfo.PlayerStats);
     }
+
+    [Fact]
+    public void UiStateProjection_AndPanels_ReflectItemQualities_AndEquipSelectedQualityInstance()
+    {
+        var engine = new GameEngine();
+        engine.StartNewGame(["Hero"], seed: 42, startInBase: true);
+        var hero = engine.Session.Party.Members[0];
+        var stash = engine.Session.GetSharedInventory(InventoryKind.Stash);
+
+        InventoryService.AddItem(hero.PersonalInventory, "iron_ore", 2, engine.ItemRegistry, ItemQuality.Fine);
+        InventoryService.AddItem(stash, "iron_ore", 3, engine.ItemRegistry, ItemQuality.Poor);
+        InventoryService.AddItem(stash, "iron_ore", 1, engine.ItemRegistry, ItemQuality.Normal);
+
+        var normalSword = new ItemInstance("iron_sword", 1, quality: ItemQuality.Normal);
+        var rareSword = new ItemInstance("iron_sword", 1, upgradeLevel: 1, quality: ItemQuality.Rare);
+        InventoryService.AddInstance(stash, normalSword, engine.ItemRegistry);
+        InventoryService.AddInstance(stash, rareSword, engine.ItemRegistry);
+
+        var state = UiStateProjection.FromEngine(engine);
+        Assert.Contains("上質な鉄鉱石 x2", state.CarriedItemsSummary);
+        Assert.Contains("粗悪な鉄鉱石 x3", state.StashSummary);
+        Assert.Contains("鉄鉱石 x1", state.StashSummary);
+
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var basePanel = new BasePanelViewModel(store, commands);
+        var playerInfo = new PlayerInfoPanelViewModel(store, commands);
+        store.Update(state);
+
+        Assert.Equal(2, basePanel.EquippableItems.Count);
+        Assert.Equal("希少な鉄の剣 +1 x1", basePanel.EquippableItems[0].DisplayText);
+        Assert.Equal("鉄の剣 x1", basePanel.EquippableItems[1].DisplayText);
+
+        basePanel.EquippableItems[0].EquipCommand.Execute(null);
+        Assert.Single(commands.EquipInstanceCalls);
+        Assert.Equal(rareSword.InstanceId, commands.EquipInstanceCalls[0].InstanceId);
+
+        Assert.True(engine.EquipItemInstance(hero.Id, rareSword.InstanceId));
+        store.Update(UiStateProjection.FromEngine(engine));
+        Assert.Contains("希少な鉄の剣 +1", basePanel.EquippedWeaponText);
+        Assert.Contains("武器: 希少な鉄の剣 +1", playerInfo.PlayerStats);
+    }
 }

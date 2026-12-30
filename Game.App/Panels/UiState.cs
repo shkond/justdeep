@@ -41,7 +41,8 @@ public record InventoryItemSnapshot(
     EquipmentSlot? Slot = null,
     Guid? InstanceId = null,
     bool IsCursedRing = false,
-    string? InheritanceSummary = null
+    string? InheritanceSummary = null,
+    ItemQuality Quality = ItemQuality.Normal
 );
 
 public record ShopItemSnapshot(

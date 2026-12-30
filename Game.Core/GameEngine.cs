@@ -710,7 +710,7 @@ public class GameEngine
             return false;
         }
 
-        return TryEnhanceInstance(item, $"{player.Name}の{def.Name}");
+        return TryEnhanceInstance(item, $"{player.Name}の{ItemQualityHelper.FormatName(def.Name, item.Quality)}");
     }
 
     /// <summary>
@@ -733,6 +733,7 @@ public class GameEngine
         var entry = stash.Entries
             .Where(e => e.DefinitionId == definitionId && e.Quantity > 0)
             .OrderByDescending(e => e.Item.UpgradeLevel)
+            .ThenByDescending(e => e.Item.Quality)
             .FirstOrDefault();
 
         if (entry is null)
@@ -747,6 +748,8 @@ public class GameEngine
             return false;
         }
 
+        var qualifiedName = ItemQualityHelper.FormatName(def.Name, entry.Item.Quality);
+
         if (entry.Quantity > 1)
         {
             int oreCost = 1 + entry.Item.UpgradeLevel;
@@ -760,13 +763,17 @@ public class GameEngine
             Session.Party.SpendGold(goldCost);
 
             entry.Quantity -= 1;
-            var upgraded = new ItemInstance(entry.DefinitionId, 1, entry.Item.UpgradeLevel + 1);
+            var upgraded = new ItemInstance(
+                entry.DefinitionId,
+                1,
+                entry.Item.UpgradeLevel + 1,
+                quality: entry.Item.Quality);
             stash.Entries.Add(new InventoryEntry(upgraded));
-            Session.AddToLog($"倉庫の{def.Name}を +{upgraded.UpgradeLevel} に強化した！（-{oreCost} 鉄鉱石, -{goldCost} G）");
+            Session.AddToLog($"倉庫の{qualifiedName}を +{upgraded.UpgradeLevel} に強化した！（-{oreCost} 鉄鉱石, -{goldCost} G）");
             return true;
         }
 
-        return TryEnhanceInstance(entry.Item, $"倉庫の{def.Name}");
+        return TryEnhanceInstance(entry.Item, $"倉庫の{qualifiedName}");
     }
 
     // ══════════════════════════════════════════════
@@ -1057,12 +1064,10 @@ public class GameEngine
 
         void MoveAllFrom(InventoryContainer source)
         {
-            var uniqueEntries = source.Entries
-                .Where(e => e.Quantity > 0 && (e.Item.IsCursedRing || e.Item.UpgradeLevel > 0))
-                .ToList();
-
-            foreach (var entry in uniqueEntries)
+            foreach (var entry in source.Entries.ToList())
             {
+                if (entry.Quantity <= 0) continue;
+
                 var def = ItemRegistry.Get(entry.DefinitionId);
                 var result = InventoryService.AddInstance(stash, entry.Item, ItemRegistry);
                 if (result.Success)
@@ -1071,24 +1076,6 @@ public class GameEngine
                     movedByItem[key] = movedByItem.GetValueOrDefault(key) + entry.Quantity;
                     totalMoved += entry.Quantity;
                     source.Entries.Remove(entry);
-                }
-            }
-
-            var grouped = source.Entries
-                .GroupBy(e => e.DefinitionId)
-                .Select(g => (DefinitionId: g.Key, Quantity: g.Sum(e => e.Quantity)))
-                .ToList();
-
-            foreach (var (defId, qty) in grouped)
-            {
-                if (qty <= 0) continue;
-
-                var result = InventoryService.MoveItem(source, stash, defId, qty, ItemRegistry);
-                if (result.Success)
-                {
-                    var key = ItemRegistry.Get(defId)?.Name ?? defId;
-                    movedByItem[key] = movedByItem.GetValueOrDefault(key) + qty;
-                    totalMoved += qty;
                 }
             }
         }
@@ -1349,15 +1336,10 @@ public class GameEngine
         {
             if (entry.Quantity <= 0) continue;
 
-            if (entry.Item.IsCursedRing || entry.Item.UpgradeLevel > 0)
+            var result = InventoryService.AddInstance(stash, entry.Item, ItemRegistry);
+            if (result.Success)
             {
-                InventoryService.AddInstance(stash, entry.Item, ItemRegistry);
                 player.PersonalInventory.Entries.Remove(entry);
-            }
-            else
-            {
-                InventoryService.MoveItem(
-                    player.PersonalInventory, stash, entry.DefinitionId, entry.Quantity, ItemRegistry);
             }
         }
     }

@@ -39,6 +39,11 @@ public class ExpeditionCycleIntegrationTests
                 acquiredLootDuringRun = true;
             }
 
+            if (engine.Session.CurrentStateId == GameState.Shopping)
+            {
+                engine.LeaveShop();
+            }
+
             if (engine.Session.CurrentStateId is GameState.Returning or GameState.GameOver)
             {
                 break;

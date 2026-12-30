@@ -182,6 +182,7 @@ public class GameSession
                 InstanceId = item.InstanceId,
                 DefinitionId = item.DefinitionId,
                 UpgradeLevel = item.UpgradeLevel,
+                Quality = item.Quality,
                 CursedRing = ToCursedRingSaveData(item.CursedRing),
             });
         }
@@ -238,7 +239,8 @@ public class GameSession
                     1,
                     equipped.UpgradeLevel,
                     FromCursedRingSaveData(equipped.CursedRing),
-                    equipped.InstanceId);
+                    equipped.InstanceId,
+                    NormalizeQuality(equipped.Quality));
                 player.Equip(instance, registry);
             }
         }
@@ -262,6 +264,7 @@ public class GameSession
                 DefinitionId = entry.DefinitionId,
                 Quantity = entry.Quantity,
                 UpgradeLevel = entry.Item.UpgradeLevel,
+                Quality = entry.Item.Quality,
                 CursedRing = ToCursedRingSaveData(entry.Item.CursedRing),
             });
         }
@@ -280,11 +283,15 @@ public class GameSession
                     entryData.Quantity,
                     entryData.UpgradeLevel,
                     FromCursedRingSaveData(entryData.CursedRing),
-                    entryData.InstanceId)));
+                    entryData.InstanceId,
+                    NormalizeQuality(entryData.Quality))));
         }
 
         return container;
     }
+
+    private static ItemQuality NormalizeQuality(ItemQuality? quality)
+        => quality is { } q && Enum.IsDefined(q) ? q : ItemQuality.Normal;
 
     private static CursedRingSaveData? ToCursedRingSaveData(CursedRingData? data)
     {
