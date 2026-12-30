@@ -1,3 +1,5 @@
+using Game.Core.Crafting;
+
 namespace Game.Core.Base;
 
 /// <summary>
@@ -44,6 +46,8 @@ public class BaseFacilities
 
     public int CombatDefenseBonus => GetLevel(FacilityType.Armory) * 1;
 
+    public int CraftingQualityBonusPercent => GetLevel(FacilityType.Armory) * CraftingBalance.ArmoryUpgradeChancePerLevel;
+
     public static string GetDisplayName(FacilityType type) => type switch
     {
         FacilityType.Infirmary => "医務室",
@@ -56,7 +60,7 @@ public class BaseFacilities
     {
         FacilityType.Infirmary => $"拠点回復 +{RecoveryHpBonusPerTick}/tick",
         FacilityType.ScoutGuild => $"宝箱G +{ExplorationGoldBonus} / 鉱石 +{ExplorationMaterialBonus} / 帰還速度 {Math.Round((1.0 - ReturnTimeMultiplier) * 100)}%",
-        FacilityType.Armory => $"攻撃 +{CombatAttackBonus} / 防御 +{CombatDefenseBonus}",
+        FacilityType.Armory => $"攻撃 +{CombatAttackBonus} / 防御 +{CombatDefenseBonus} / 加工品質 +{CraftingQualityBonusPercent}%",
         _ => string.Empty
     };
 }

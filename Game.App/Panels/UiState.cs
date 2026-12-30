@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Game.Core;
 using Game.Core.Base;
+using Game.Core.Crafting;
 using Game.Core.Items;
 
 namespace Game.App.Panels;
@@ -42,7 +43,8 @@ public record InventoryItemSnapshot(
     Guid? InstanceId = null,
     bool IsCursedRing = false,
     string? InheritanceSummary = null,
-    ItemQuality Quality = ItemQuality.Normal
+    ItemQuality Quality = ItemQuality.Normal,
+    EquipmentBonusData SpecializationBonus = default
 );
 
 public record ShopItemSnapshot(
@@ -114,7 +116,10 @@ public record UiState(
     bool AutoReturnEnabled = true,
     bool AutoReexpeditionEnabled = true,
     // Save state
-    bool HasSaveData = false
+    bool HasSaveData = false,
+    // Crafting policy
+    CraftingPolicy SelectedCraftingPolicy = CraftingPolicy.Standard,
+    CraftingSpecialization SelectedCraftingSpecialization = CraftingSpecialization.Auto
 )
 {
     /// <summary>Sensible default state for MainMenu before game start.</summary>
@@ -168,6 +173,8 @@ public record UiState(
                && AutoReturnEnabled == other.AutoReturnEnabled
                && AutoReexpeditionEnabled == other.AutoReexpeditionEnabled
                && HasSaveData == other.HasSaveData
+               && SelectedCraftingPolicy == other.SelectedCraftingPolicy
+               && SelectedCraftingSpecialization == other.SelectedCraftingSpecialization
                && Players.SequenceEqual(other.Players)
                && GameLog.SequenceEqual(other.GameLog)
                && NullableSequenceEqual(ReservePlayers, other.ReservePlayers)
@@ -204,6 +211,8 @@ public record UiState(
         hash.Add(AutoReturnEnabled);
         hash.Add(AutoReexpeditionEnabled);
         hash.Add(HasSaveData);
+        hash.Add(SelectedCraftingPolicy);
+        hash.Add(SelectedCraftingSpecialization);
 
         foreach (var player in Players)
         {

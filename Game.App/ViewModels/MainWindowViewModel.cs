@@ -156,6 +156,14 @@ public partial class MainWindowViewModel : ViewModelBase, IGameCommands
         SyncUiState();
     }
 
+    public void SetCraftingPolicy(
+        Game.Core.Crafting.CraftingPolicy policy,
+        Game.Core.Crafting.CraftingSpecialization specialization = Game.Core.Crafting.CraftingSpecialization.Auto)
+    {
+        _engine.SetCraftingPolicy(policy, specialization);
+        SyncUiState();
+    }
+
     public void CraftItem(string recipeId)
     {
         _engine.CraftItem(recipeId);

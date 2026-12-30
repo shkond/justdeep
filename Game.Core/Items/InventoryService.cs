@@ -97,6 +97,7 @@ public static class InventoryService
             if (entry.DefinitionId != definitionId) continue;
             if (entry.Item.UpgradeLevel != 0) continue;
             if (entry.Item.Quality != quality) continue;
+            if (entry.Item.HasSpecialization) continue;
             if (entry.Item.CursedRing is not null) continue;
 
             int space = def.MaxStack - entry.Quantity;
@@ -119,7 +120,7 @@ public static class InventoryService
     }
 
     /// <summary>
-    /// Add an <see cref="ItemInstance"/> to a container while preserving its UpgradeLevel, Quality, InstanceId, and CursedRing.
+    /// Add an <see cref="ItemInstance"/> to a container while preserving its UpgradeLevel, Quality, SpecializationBonus, InstanceId, and CursedRing.
     /// </summary>
     public static TransferResult AddInstance(
         InventoryContainer container, ItemInstance instance, ItemRegistry registry)
@@ -134,7 +135,7 @@ public static class InventoryService
         if (!CanAdd(container, instance.DefinitionId, instance.Quantity, registry))
             return TransferResult.Fail("Weight limit exceeded.");
 
-        if (instance.UpgradeLevel == 0 && !instance.IsCursedRing && def.MaxStack > 1)
+        if (instance.UpgradeLevel == 0 && !instance.IsCursedRing && !instance.HasSpecialization && def.MaxStack > 1)
         {
             return AddItem(container, instance.DefinitionId, instance.Quantity, registry, instance.Quality);
         }
@@ -153,7 +154,8 @@ public static class InventoryService
                         1,
                         instance.UpgradeLevel,
                         instance.CursedRing,
-                        quality: instance.Quality)));
+                        quality: instance.Quality,
+                        specializationBonus: instance.SpecializationBonus)));
             }
         }
 
@@ -193,7 +195,7 @@ public static class InventoryService
     }
 
     /// <summary>
-    /// Remove and return a single item instance (preferring highest UpgradeLevel, then Quality, then strongest cursed ring).
+    /// Remove and return a single item instance (preferring highest UpgradeLevel, then Quality, then SpecializationBonus, then strongest cursed ring).
     /// </summary>
     public static bool TryTakeOneInstance(
         InventoryContainer container, string definitionId, out ItemInstance? taken)
@@ -201,6 +203,7 @@ public static class InventoryService
         int bestIndex = -1;
         int bestUpgrade = int.MinValue;
         int bestQuality = int.MinValue;
+        int bestSpecScore = int.MinValue;
         int bestRingScore = int.MinValue;
 
         for (int i = 0; i < container.Entries.Count; i++)
@@ -209,16 +212,21 @@ public static class InventoryService
             if (entry.DefinitionId != definitionId || entry.Quantity <= 0) continue;
 
             int qualityScore = (int)entry.Item.Quality;
+            int specScore = entry.Item.SpecializationBonus.AttackBonus
+                + entry.Item.SpecializationBonus.DefenseBonus
+                + entry.Item.SpecializationBonus.HpBonus / 5;
             int ringScore = entry.Item.CursedRing is { } r
                 ? r.AttackBonus + r.DefenseBonus + r.MaxHpBonus / 10
                 : -1;
 
             if (entry.Item.UpgradeLevel > bestUpgrade
                 || (entry.Item.UpgradeLevel == bestUpgrade && qualityScore > bestQuality)
-                || (entry.Item.UpgradeLevel == bestUpgrade && qualityScore == bestQuality && ringScore > bestRingScore))
+                || (entry.Item.UpgradeLevel == bestUpgrade && qualityScore == bestQuality && specScore > bestSpecScore)
+                || (entry.Item.UpgradeLevel == bestUpgrade && qualityScore == bestQuality && specScore == bestSpecScore && ringScore > bestRingScore))
             {
                 bestUpgrade = entry.Item.UpgradeLevel;
                 bestQuality = qualityScore;
+                bestSpecScore = specScore;
                 bestRingScore = ringScore;
                 bestIndex = i;
             }
@@ -368,7 +376,8 @@ public static class InventoryService
                     toTake,
                     entry.Item.UpgradeLevel,
                     entry.Item.CursedRing,
-                    quality: entry.Item.Quality);
+                    quality: entry.Item.Quality,
+                    specializationBonus: entry.Item.SpecializationBonus);
 
             chunks.Add(chunk);
             entry.Quantity -= toTake;

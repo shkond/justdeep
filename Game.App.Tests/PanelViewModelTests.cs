@@ -3,6 +3,7 @@ using Game.Core;
 using Xunit;
 
 using Game.Core.Base;
+using Game.Core.Crafting;
 using Game.Core.Items;
 
 namespace Game.App.Tests;
@@ -25,6 +26,7 @@ public class StubGameCommands : IGameCommands
     public List<Guid> PurifyCalls { get; } = [];
     public List<(string DefId, int Quantity)> BuyCalls { get; } = [];
     public int LeaveShopCallCount { get; private set; }
+    public List<(CraftingPolicy Policy, CraftingSpecialization Specialization)> CraftingPolicyCalls { get; } = [];
     public List<string> CraftCalls { get; } = [];
     public List<(Guid PlayerId, EquipmentSlot Slot)> EnhanceCalls { get; } = [];
     public List<string> HireCalls { get; } = [];
@@ -53,6 +55,8 @@ public class StubGameCommands : IGameCommands
     public void PurifyCursedRing(Guid playerId) => PurifyCalls.Add(playerId);
     public void BuyShopItem(string definitionId, int quantity = 1) => BuyCalls.Add((definitionId, quantity));
     public void LeaveShop() => LeaveShopCallCount++;
+    public void SetCraftingPolicy(CraftingPolicy policy, CraftingSpecialization specialization = CraftingSpecialization.Auto)
+        => CraftingPolicyCalls.Add((policy, specialization));
     public void CraftItem(string recipeId) => CraftCalls.Add(recipeId);
     public void EnhanceEquippedItem(Guid playerId, EquipmentSlot slot) => EnhanceCalls.Add((playerId, slot));
     public void HireMember(string name) => HireCalls.Add(name);
@@ -987,5 +991,70 @@ public class PanelViewModelTests
         store.Update(UiStateProjection.FromEngine(engine));
         Assert.Contains("希少な鉄の剣 +1", basePanel.EquippedWeaponText);
         Assert.Contains("武器: 希少な鉄の剣 +1", playerInfo.PlayerStats);
+    }
+
+    [Fact]
+    public void BasePanel_CraftingPolicySelection_DispatchesCommandAndUpdatesCostsAndSpecializationDisplay()
+    {
+        var engine = new GameEngine();
+        engine.StartNewGame(["Hero"], seed: 42, startInBase: true);
+        var hero = engine.Session.Party.Members[0];
+        hero.Gold = 25; // Enough for Standard sword (20G), not Careful sword (30G) or Standard enhance (30G)
+        var stash = engine.Session.GetSharedInventory(InventoryKind.Stash);
+        InventoryService.AddItem(stash, "iron_ore", 5, engine.ItemRegistry, ItemQuality.Fine);
+
+        var equippedSword = new ItemInstance("iron_sword", 1, quality: ItemQuality.Normal);
+        hero.Equip(equippedSword, engine.ItemRegistry);
+
+        var specializedSword = new ItemInstance(
+            "iron_sword",
+            1,
+            quality: ItemQuality.Fine,
+            specializationBonus: new EquipmentBonusData(AttackBonus: 3));
+        InventoryService.AddInstance(stash, specializedSword, engine.ItemRegistry);
+
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var basePanel = new BasePanelViewModel(store, commands);
+        store.Update(UiStateProjection.FromEngine(engine));
+
+        // Specialized equipment displays its bonus label separately
+        Assert.Contains(basePanel.EquippableItems, i => i.DisplayText == "上質な鉄の剣 [攻+3] x1");
+
+        // Initial Standard policy: sword recipe (20G) craftable, weapon enhance (30G) not affordable with 25G
+        var swordRecipe = basePanel.Recipes.Single(r => r.DisplayText.Contains("鉄の剣"));
+        Assert.Contains("20G", swordRecipe.CostText);
+        Assert.True(swordRecipe.CanCraft);
+        Assert.Contains("30G", basePanel.EnhanceWeaponLabel);
+        Assert.False(basePanel.CanEnhanceWeapon);
+
+        // Selecting Careful dispatches command
+        var carefulOption = basePanel.PolicyOptions.Single(o => o.Policy == CraftingPolicy.Careful);
+        basePanel.SelectedPolicyOption = carefulOption;
+        Assert.Single(commands.CraftingPolicyCalls);
+        Assert.Equal((CraftingPolicy.Careful, CraftingSpecialization.Auto), commands.CraftingPolicyCalls[0]);
+
+        // Applying Careful to engine updates store -> BasePanel reflects higher costs
+        engine.SetCraftingPolicy(CraftingPolicy.Careful);
+        store.Update(UiStateProjection.FromEngine(engine));
+        swordRecipe = basePanel.Recipes.Single(r => r.DisplayText.Contains("鉄の剣"));
+        Assert.Contains("30G", swordRecipe.CostText);
+        Assert.False(swordRecipe.CanCraft);
+        Assert.Contains("[丁寧]", basePanel.EnhanceWeaponLabel);
+        Assert.Contains("45G", basePanel.EnhanceWeaponLabel);
+        Assert.False(basePanel.CanEnhanceWeapon);
+
+        // Selecting Rush reduces enhancement cost to 15G -> affordable with 25G
+        engine.SetCraftingPolicy(CraftingPolicy.Rush);
+        store.Update(UiStateProjection.FromEngine(engine));
+        swordRecipe = basePanel.Recipes.Single(r => r.DisplayText.Contains("鉄の剣"));
+        Assert.Contains("10G", swordRecipe.CostText);
+        Assert.True(swordRecipe.CanCraft);
+        Assert.Contains("[急ぎ]", basePanel.EnhanceWeaponLabel);
+        Assert.Contains("15G", basePanel.EnhanceWeaponLabel);
+        Assert.True(basePanel.CanEnhanceWeapon);
+
+        // Sync from store does not re-dispatch SetCraftingPolicy
+        Assert.Single(commands.CraftingPolicyCalls);
     }
 }

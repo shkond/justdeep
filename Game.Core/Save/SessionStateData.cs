@@ -1,4 +1,5 @@
 using Game.Core.Base;
+using Game.Core.Crafting;
 using Game.Core.Items;
 
 namespace Game.Core.Save;
@@ -24,6 +25,8 @@ public class SessionStateData
     // ── Base progression ──
     public Dictionary<FacilityType, int> FacilityLevels { get; set; } = [];
     public bool AutoRelaunchInBase { get; set; } = true;
+    public CraftingPolicy? SelectedCraftingPolicy { get; set; }
+    public CraftingSpecialization? SelectedCraftingSpecialization { get; set; }
 }
 
 /// <summary>
@@ -46,5 +49,6 @@ public class InventoryEntryData
     public int Quantity { get; set; }
     public int UpgradeLevel { get; set; }
     public ItemQuality? Quality { get; set; }
+    public SpecializationBonusSaveData? SpecializationBonus { get; set; }
     public CursedRingSaveData? CursedRing { get; set; }
 }

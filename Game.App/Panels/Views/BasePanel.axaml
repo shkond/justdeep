@@ -95,6 +95,22 @@
         <Border BorderBrush="#FFE0B2" BorderThickness="1" Padding="8">
             <StackPanel Spacing="6">
                 <TextBlock Text="アイテム加工" FontSize="14" FontWeight="Bold"/>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="加工・強化方針:" VerticalAlignment="Center" FontSize="12"/>
+                    <ComboBox ItemsSource="{Binding PolicyOptions}"
+                              SelectedItem="{Binding SelectedPolicyOption}"
+                              Width="150">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="panels:CraftingPolicyOption">
+                                <TextBlock Text="{Binding DisplayName}" FontSize="12"/>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Text="{Binding SelectedPolicyDescription}"
+                               VerticalAlignment="Center"
+                               FontSize="11"
+                               Foreground="#555555"/>
+                </StackPanel>
                 <ItemsControl ItemsSource="{Binding Recipes}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="panels:CraftingRecipeRowViewModel">

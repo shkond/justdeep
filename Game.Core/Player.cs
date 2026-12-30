@@ -104,17 +104,23 @@ public class Player
 
     // ── Equipment stat bonuses ──
 
-    /// <summary>Sum of AttackBonus from all equipped items (including upgrade level, quality, and cursed ring bonuses).</summary>
+    /// <summary>Sum of AttackBonus from all equipped items (including upgrade level, quality, specialization, and cursed ring bonuses).</summary>
     public int EquipmentAttackBonus => ComputeEquipmentBonus((data, item) =>
-        data.GetEffectiveAttackBonus(item.UpgradeLevel, item.Quality) + (item.CursedRing?.AttackBonus ?? 0));
+        data.GetEffectiveAttackBonus(item.UpgradeLevel, item.Quality)
+        + item.SpecializationBonus.AttackBonus
+        + (item.CursedRing?.AttackBonus ?? 0));
 
-    /// <summary>Sum of DefenseBonus from all equipped items (including upgrade level, quality, and cursed ring bonuses).</summary>
+    /// <summary>Sum of DefenseBonus from all equipped items (including upgrade level, quality, specialization, and cursed ring bonuses).</summary>
     public int EquipmentDefenseBonus => ComputeEquipmentBonus((data, item) =>
-        data.GetEffectiveDefenseBonus(item.UpgradeLevel, item.Quality) + (item.CursedRing?.DefenseBonus ?? 0));
+        data.GetEffectiveDefenseBonus(item.UpgradeLevel, item.Quality)
+        + item.SpecializationBonus.DefenseBonus
+        + (item.CursedRing?.DefenseBonus ?? 0));
 
-    /// <summary>Sum of HpBonus from all equipped items (including upgrade level, quality, and cursed ring bonuses).</summary>
+    /// <summary>Sum of HpBonus from all equipped items (including upgrade level, quality, specialization, and cursed ring bonuses).</summary>
     public int EquipmentHpBonus => ComputeEquipmentBonus((data, item) =>
-        data.GetEffectiveHpBonus(item.UpgradeLevel, item.Quality) + (item.CursedRing?.MaxHpBonus ?? 0));
+        data.GetEffectiveHpBonus(item.UpgradeLevel, item.Quality)
+        + item.SpecializationBonus.HpBonus
+        + (item.CursedRing?.MaxHpBonus ?? 0));
 
     /// <summary>Base MaxHp + equipment HP bonus.</summary>
     public int TotalMaxHp => MaxHp + EquipmentHpBonus;

@@ -1,5 +1,6 @@
 using System;
 using Game.Core.Base;
+using Game.Core.Crafting;
 using Game.Core.Items;
 
 namespace Game.App.Panels;
@@ -24,6 +25,7 @@ public interface IGameCommands
     void BuyShopItem(string definitionId, int quantity = 1);
     void LeaveShop();
 
+    void SetCraftingPolicy(CraftingPolicy policy, CraftingSpecialization specialization = CraftingSpecialization.Auto);
     void CraftItem(string recipeId);
     void EnhanceEquippedItem(Guid playerId, EquipmentSlot slot);
 

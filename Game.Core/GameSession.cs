@@ -1,4 +1,5 @@
 using Game.Core.Base;
+using Game.Core.Crafting;
 using Game.Core.Items;
 using Game.Core.Save;
 using Game.Core.Shop;
@@ -27,6 +28,8 @@ public class GameSession
     public List<Player> ReserveMembers { get; set; } = [];
     public BaseFacilities Facilities { get; set; } = new();
     public bool AutoRelaunchInBase { get; set; } = true;
+    public CraftingPolicy SelectedCraftingPolicy { get; set; } = CraftingPolicy.Standard;
+    public CraftingSpecialization SelectedCraftingSpecialization { get; set; } = CraftingSpecialization.Auto;
 
     // ── Inventory containers ──
     /// <summary>
@@ -83,6 +86,8 @@ public class GameSession
             GameLog = new List<string>(GameLog),
             FacilityLevels = new Dictionary<FacilityType, int>(Facilities.Levels),
             AutoRelaunchInBase = AutoRelaunchInBase,
+            SelectedCraftingPolicy = SelectedCraftingPolicy,
+            SelectedCraftingSpecialization = SelectedCraftingSpecialization,
         };
 
         // Serialize shared inventories only
@@ -122,6 +127,8 @@ public class GameSession
                 .Select(p => FromPlayerData(p, itemRegistry))
                 .ToList(),
             AutoRelaunchInBase = data.AutoRelaunchInBase,
+            SelectedCraftingPolicy = NormalizeCraftingPolicy(data.SelectedCraftingPolicy),
+            SelectedCraftingSpecialization = NormalizeCraftingSpecialization(data.SelectedCraftingSpecialization),
         };
 
         if (data.FacilityLevels is not null)
@@ -183,6 +190,7 @@ public class GameSession
                 DefinitionId = item.DefinitionId,
                 UpgradeLevel = item.UpgradeLevel,
                 Quality = item.Quality,
+                SpecializationBonus = ToSpecializationBonusSaveData(item.SpecializationBonus),
                 CursedRing = ToCursedRingSaveData(item.CursedRing),
             });
         }
@@ -240,7 +248,8 @@ public class GameSession
                     equipped.UpgradeLevel,
                     FromCursedRingSaveData(equipped.CursedRing),
                     equipped.InstanceId,
-                    NormalizeQuality(equipped.Quality));
+                    NormalizeQuality(equipped.Quality),
+                    FromSpecializationBonusSaveData(equipped.SpecializationBonus));
                 player.Equip(instance, registry);
             }
         }
@@ -265,6 +274,7 @@ public class GameSession
                 Quantity = entry.Quantity,
                 UpgradeLevel = entry.Item.UpgradeLevel,
                 Quality = entry.Item.Quality,
+                SpecializationBonus = ToSpecializationBonusSaveData(entry.Item.SpecializationBonus),
                 CursedRing = ToCursedRingSaveData(entry.Item.CursedRing),
             });
         }
@@ -284,7 +294,8 @@ public class GameSession
                     entryData.UpgradeLevel,
                     FromCursedRingSaveData(entryData.CursedRing),
                     entryData.InstanceId,
-                    NormalizeQuality(entryData.Quality))));
+                    NormalizeQuality(entryData.Quality),
+                    FromSpecializationBonusSaveData(entryData.SpecializationBonus))));
         }
 
         return container;
@@ -292,6 +303,28 @@ public class GameSession
 
     private static ItemQuality NormalizeQuality(ItemQuality? quality)
         => quality is { } q && Enum.IsDefined(q) ? q : ItemQuality.Normal;
+
+    private static CraftingPolicy NormalizeCraftingPolicy(CraftingPolicy? policy)
+        => policy is { } p && Enum.IsDefined(p) ? p : CraftingPolicy.Standard;
+
+    private static CraftingSpecialization NormalizeCraftingSpecialization(CraftingSpecialization? spec)
+        => spec is { } s && Enum.IsDefined(s) ? s : CraftingSpecialization.Auto;
+
+    private static SpecializationBonusSaveData? ToSpecializationBonusSaveData(EquipmentBonusData bonus)
+    {
+        if (!bonus.HasAnyBonus) return null;
+        return new SpecializationBonusSaveData
+        {
+            AttackBonus = bonus.AttackBonus,
+            DefenseBonus = bonus.DefenseBonus,
+            HpBonus = bonus.HpBonus,
+        };
+    }
+
+    private static EquipmentBonusData FromSpecializationBonusSaveData(SpecializationBonusSaveData? data)
+        => data is null
+            ? EquipmentBonusData.None
+            : new EquipmentBonusData(data.AttackBonus, data.DefenseBonus, data.HpBonus);
 
     private static CursedRingSaveData? ToCursedRingSaveData(CursedRingData? data)
     {

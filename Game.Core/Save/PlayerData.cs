@@ -27,5 +27,13 @@ public class EquippedItemData
     public string DefinitionId { get; set; } = "";
     public int UpgradeLevel { get; set; }
     public ItemQuality? Quality { get; set; }
+    public SpecializationBonusSaveData? SpecializationBonus { get; set; }
     public CursedRingSaveData? CursedRing { get; set; }
+}
+
+public class SpecializationBonusSaveData
+{
+    public int AttackBonus { get; set; }
+    public int DefenseBonus { get; set; }
+    public int HpBonus { get; set; }
 }

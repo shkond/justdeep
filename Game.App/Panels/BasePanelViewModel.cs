@@ -1,12 +1,20 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Game.Core;
+using Game.Core.Crafting;
 using Game.Core.Items;
 
 namespace Game.App.Panels;
+
+public sealed record CraftingPolicyOption(
+    CraftingPolicy Policy,
+    CraftingSpecialization Specialization,
+    string DisplayName,
+    string Description);
 
 public sealed class EquipmentItemRowViewModel
 {
@@ -46,7 +54,10 @@ public sealed class EquipmentItemRowViewModel
         else
         {
             var upgradeSuffix = item.UpgradeLevel > 0 ? $" +{item.UpgradeLevel}" : "";
-            DisplayText = $"{item.Name}{upgradeSuffix} x{item.Quantity}";
+            var specSuffix = item.SpecializationBonus.HasAnyBonus
+                ? $" {item.SpecializationBonus.FormatCompactLabel()}"
+                : "";
+            DisplayText = $"{item.Name}{upgradeSuffix}{specSuffix} x{item.Quantity}";
             DetailText = "";
             HasDetail = false;
             EquipCommand = new RelayCommand(
@@ -246,6 +257,25 @@ public partial class BasePanelViewModel : PanelViewModelBase
     [ObservableProperty]
     private bool _canHireMember;
 
+    private bool _isSyncingFromStore;
+
+    public IReadOnlyList<CraftingPolicyOption> PolicyOptions { get; } =
+    [
+        new(CraftingPolicy.Standard, CraftingSpecialization.Auto, "通常", "標準費用・標準品質"),
+        new(CraftingPolicy.Careful, CraftingSpecialization.Auto, "丁寧", "費用1.5倍・高品質になりやすい"),
+        new(CraftingPolicy.Rush, CraftingSpecialization.Auto, "急ぎ", "費用0.5倍・品質が下がりやすい"),
+        new(CraftingPolicy.Specialized, CraftingSpecialization.Auto, "特化 (自動)", "費用1.3倍・部位に応じた補正を付与"),
+        new(CraftingPolicy.Specialized, CraftingSpecialization.Attack, "特化 (攻撃)", "費用1.3倍・装備に攻撃補正を付与"),
+        new(CraftingPolicy.Specialized, CraftingSpecialization.Defense, "特化 (防御)", "費用1.3倍・装備に防御補正を付与"),
+        new(CraftingPolicy.Specialized, CraftingSpecialization.Hp, "特化 (HP)", "費用1.3倍・装備にHP補正を付与"),
+    ];
+
+    [ObservableProperty]
+    private CraftingPolicyOption _selectedPolicyOption;
+
+    [ObservableProperty]
+    private string _selectedPolicyDescription = "標準費用・標準品質";
+
     public ObservableCollection<EquipmentItemRowViewModel> EquippableItems { get; } = [];
     public ObservableCollection<CraftingRecipeRowViewModel> Recipes { get; } = [];
     public ObservableCollection<PartyMemberRowViewModel> PartyMembers { get; } = [];
@@ -255,6 +285,16 @@ public partial class BasePanelViewModel : PanelViewModelBase
     public BasePanelViewModel(IUiStateStore store, IGameCommands commands)
         : base(store, commands)
     {
+        _selectedPolicyOption = PolicyOptions[0];
+        _selectedPolicyDescription = _selectedPolicyOption.Description;
+    }
+
+    partial void OnSelectedPolicyOptionChanged(CraftingPolicyOption value)
+    {
+        if (value is null) return;
+        SelectedPolicyDescription = value.Description;
+        if (_isSyncingFromStore) return;
+        Commands.SetCraftingPolicy(value.Policy, value.Specialization);
     }
 
     partial void OnNewMemberNameChanged(string value)
@@ -268,6 +308,22 @@ public partial class BasePanelViewModel : PanelViewModelBase
         CanLoadGame = state.HasSaveData;
 
         if (!IsVisible) return;
+
+        try
+        {
+            _isSyncingFromStore = true;
+            var matchedOption = PolicyOptions.FirstOrDefault(o =>
+                    o.Policy == state.SelectedCraftingPolicy
+                    && (state.SelectedCraftingPolicy != CraftingPolicy.Specialized
+                        || o.Specialization == state.SelectedCraftingSpecialization))
+                ?? PolicyOptions[0];
+            SelectedPolicyOption = matchedOption;
+            SelectedPolicyDescription = matchedOption.Description;
+        }
+        finally
+        {
+            _isSyncingFromStore = false;
+        }
 
         var player = state.Players.Count > 0 ? state.Players[0] : null;
         _leaderId = player?.PlayerId;
@@ -325,8 +381,13 @@ public partial class BasePanelViewModel : PanelViewModelBase
 
         int weaponUpgradeLevel = player?.WeaponUpgradeLevel ?? 0;
         int enhanceOreCost = 1 + weaponUpgradeLevel;
-        int enhanceGoldCost = 30 * (1 + weaponUpgradeLevel);
-        EnhanceWeaponLabel = $"武器強化 (鉄鉱石x{enhanceOreCost}, {enhanceGoldCost}G)";
+        int enhanceGoldCost = CraftingCalculator.GetGoldCost(
+            30 * (1 + weaponUpgradeLevel),
+            state.SelectedCraftingPolicy);
+        var enhancePolicySuffix = state.SelectedCraftingPolicy == CraftingPolicy.Standard
+            ? ""
+            : $" [{CraftingPolicyHelper.FormatPolicyLabel(state.SelectedCraftingPolicy, state.SelectedCraftingSpecialization)}]";
+        EnhanceWeaponLabel = $"武器強化{enhancePolicySuffix} (鉄鉱石x{enhanceOreCost}, {enhanceGoldCost}G)";
         CanEnhanceWeapon = CanUnequipWeapon
             && state.IronOreCount >= enhanceOreCost
             && state.PartyTotalGold >= enhanceGoldCost;

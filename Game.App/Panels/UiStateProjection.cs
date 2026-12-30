@@ -58,9 +58,10 @@ public static class UiStateProjection
                 var costParts = recipe.Ingredients
                     .Select(ing => $"{registry.Get(ing.DefinitionId)?.Name ?? ing.DefinitionId}x{ing.Quantity}")
                     .ToList();
-                if (recipe.GoldCost > 0)
+                int adjustedGoldCost = engine.GetCraftingGoldCost(recipe);
+                if (adjustedGoldCost > 0)
                 {
-                    costParts.Add($"{recipe.GoldCost}G");
+                    costParts.Add($"{adjustedGoldCost}G");
                 }
 
                 return new CraftingRecipeSnapshot(
@@ -68,7 +69,7 @@ public static class UiStateProjection
                     Name: recipe.Name,
                     OutputName: $"{outputDef?.Name ?? recipe.OutputDefinitionId}x{recipe.OutputQuantity}",
                     CostSummary: string.Join(", ", costParts),
-                    CanCraft: hasIngredients && totalGold >= recipe.GoldCost);
+                    CanCraft: hasIngredients && totalGold >= adjustedGoldCost);
             })
             .ToArray();
 
@@ -134,7 +135,9 @@ public static class UiStateProjection
             RetreatHpThreshold: engine.Automation.RetreatHpThreshold,
             AutoReturnEnabled: engine.Automation.AutoReturnEnabled,
             AutoReexpeditionEnabled: engine.Automation.AutoReexpeditionEnabled,
-            HasSaveData: hasSaveData
+            HasSaveData: hasSaveData,
+            SelectedCraftingPolicy: s.SelectedCraftingPolicy,
+            SelectedCraftingSpecialization: s.SelectedCraftingSpecialization
         );
     }
 
@@ -173,7 +176,7 @@ public static class UiStateProjection
 
     private static InventoryItemSnapshot[] ProjectAvailableItems(GameSession session, ItemRegistry registry)
     {
-        var groups = new Dictionary<(string DefinitionId, ItemQuality Quality), (int Quantity, int MaxUpgrade, Guid? EquipmentInstanceId)>();
+        var groups = new Dictionary<(string DefinitionId, ItemQuality Quality, EquipmentBonusData Specialization), (int Quantity, int MaxUpgrade, Guid? EquipmentInstanceId)>();
         var cursedRings = new List<InventoryItemSnapshot>();
 
         void Collect(InventoryContainer container)
@@ -201,7 +204,7 @@ public static class UiStateProjection
 
                 var entryDef = registry.Get(entry.DefinitionId);
                 bool isEquipment = entryDef?.Category == ItemCategory.Equipment;
-                var key = (entry.DefinitionId, entry.Item.Quality);
+                var key = (entry.DefinitionId, entry.Item.Quality, entry.Item.SpecializationBonus);
 
                 if (groups.TryGetValue(key, out var existing))
                 {
@@ -238,9 +241,10 @@ public static class UiStateProjection
             .OrderBy(kv => registry.Get(kv.Key.DefinitionId)?.Category ?? ItemCategory.Material)
             .ThenBy(kv => kv.Key.DefinitionId, StringComparer.Ordinal)
             .ThenByDescending(kv => kv.Key.Quality)
+            .ThenByDescending(kv => kv.Key.Specialization.AttackBonus + kv.Key.Specialization.DefenseBonus + kv.Key.Specialization.HpBonus)
             .Select(kv =>
             {
-                var (defId, quality) = kv.Key;
+                var (defId, quality, spec) = kv.Key;
                 var (quantity, maxUpgrade, instanceId) = kv.Value;
                 var def = registry.Get(defId);
                 return new InventoryItemSnapshot(
@@ -251,7 +255,8 @@ public static class UiStateProjection
                     UpgradeLevel: Math.Max(0, maxUpgrade),
                     Slot: def?.EquipmentData?.Slot,
                     InstanceId: instanceId,
-                    Quality: quality);
+                    Quality: quality,
+                    SpecializationBonus: spec);
             });
 
         return standardItems.Concat(cursedRings).ToArray();

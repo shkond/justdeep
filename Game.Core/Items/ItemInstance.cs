@@ -12,10 +12,12 @@ public class ItemInstance
     public int Quantity { get; set; }
     public int UpgradeLevel { get; set; }
     public ItemQuality Quality { get; set; }
+    public EquipmentBonusData SpecializationBonus { get; set; }
     public CursedRingData? CursedRing { get; set; }
 
     public bool IsCursedRing => CursedRing is not null;
     public bool IsCurseBound => CursedRing?.IsCurseBound == true;
+    public bool HasSpecialization => SpecializationBonus.HasAnyBonus;
 
     // ── Future extensions ──
     // public int? Durability { get; set; }
@@ -27,13 +29,15 @@ public class ItemInstance
         int upgradeLevel = 0,
         CursedRingData? cursedRing = null,
         Guid? instanceId = null,
-        ItemQuality quality = ItemQuality.Normal)
+        ItemQuality quality = ItemQuality.Normal,
+        EquipmentBonusData specializationBonus = default)
     {
         InstanceId = instanceId ?? Guid.NewGuid();
         DefinitionId = definitionId;
         Quantity = quantity;
         UpgradeLevel = upgradeLevel;
         Quality = quality;
+        SpecializationBonus = specializationBonus;
         CursedRing = cursedRing;
     }
 
@@ -44,7 +48,8 @@ public class ItemInstance
             upgradeLevel: UpgradeLevel,
             cursedRing: CursedRing,
             instanceId: Quantity == 1 ? InstanceId : Guid.NewGuid(),
-            quality: Quality);
+            quality: Quality,
+            specializationBonus: SpecializationBonus);
 
     public string GetDisplayName(ItemDefinition? definition)
     {
@@ -56,6 +61,9 @@ public class ItemInstance
 
         var baseName = definition?.Name ?? DefinitionId;
         var qualifiedName = ItemQualityHelper.FormatName(baseName, Quality);
-        return UpgradeLevel > 0 ? $"{qualifiedName} +{UpgradeLevel}" : qualifiedName;
+        var upgradedName = UpgradeLevel > 0 ? $"{qualifiedName} +{UpgradeLevel}" : qualifiedName;
+        return SpecializationBonus.HasAnyBonus
+            ? $"{upgradedName} {SpecializationBonus.FormatCompactLabel()}"
+            : upgradedName;
     }
 }
