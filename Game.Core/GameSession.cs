@@ -205,6 +205,8 @@ public class GameSession
             CombatProficiency = player.CombatProficiency,
             Trait = player.Trait,
             CarryCapacity = player.CarryCapacity,
+            IsImmortal = player.IsImmortal,
+            ImmortalReviveAvailable = player.ImmortalReviveAvailable,
             PersonalInventory = ToContainerData(player.PersonalInventory),
         };
 
@@ -240,6 +242,8 @@ public class GameSession
             Gold = p.Gold,
             CombatProficiency = p.CombatProficiency,
             CarryCapacity = p.CarryCapacity,
+            IsImmortal = p.IsImmortal,
+            ImmortalReviveAvailable = p.IsImmortal && (p.ImmortalReviveAvailable ?? true),
         };
 
         if (p.Trait != AdventurerTrait.None)

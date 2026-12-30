@@ -35,6 +35,7 @@ public interface IGameCommands
     void RemoveFromParty(Guid partyPlayerId);
     void SwapPartyMember(Guid partyPlayerId, Guid reservePlayerId);
     void RetireAdventurer(Guid playerId);
+    void PerformImmortalityRitual(Guid playerId);
 
     void UpgradeFacility(FacilityType facilityType);
     void SetAutoRelaunchInBase(bool enabled);

@@ -22,11 +22,11 @@ public static class UiStateProjection
         var totalGold = s.Party.TotalGold;
 
         var players = s.Party.Members
-            .Select(p => ProjectPlayer(p, registry))
+            .Select(p => ProjectPlayer(p, engine))
             .ToArray();
 
         var reservePlayers = s.ReserveMembers
-            .Select(p => ProjectPlayer(p, registry))
+            .Select(p => ProjectPlayer(p, engine))
             .ToArray();
 
         var availableItems = ProjectAvailableItems(s, registry);
@@ -157,8 +157,10 @@ public static class UiStateProjection
         );
     }
 
-    private static PlayerSnapshot ProjectPlayer(Player p, ItemRegistry registry)
+    private static PlayerSnapshot ProjectPlayer(Player p, GameEngine engine)
     {
+        var registry = engine.ItemRegistry;
+        var immortality = engine.EvaluateImmortality(p);
         var weaponItem = p.Equipment[EquipmentSlot.Weapon];
         var armorItem = p.Equipment[EquipmentSlot.Armor];
         var accessoryItem = p.Equipment[EquipmentSlot.Accessory];
@@ -181,7 +183,11 @@ public static class UiStateProjection
             TraitName: AdventurerTraitHelper.GetDisplayName(p.Trait),
             EquippedAccessoryDetails: accessoryItem?.CursedRing?.FormatDetailedEffects(),
             IsAccessoryCurseBound: accessoryItem?.IsCurseBound == true,
-            AccessoryCurseRemovalCost: accessoryItem?.CursedRing?.CurseRemovalCost ?? 0);
+            AccessoryCurseRemovalCost: accessoryItem?.CursedRing?.CurseRemovalCost ?? 0,
+            IsImmortal: p.IsImmortal,
+            ImmortalReviveAvailable: p.ImmortalReviveAvailable,
+            ImmortalityStatusText: immortality.FormatSummary(),
+            CanPerformImmortalityRitual: engine.Session.CurrentStateId == GameState.InBase && immortality.CanPerformRitual);
     }
 
     private static string? FormatEquippedName(ItemInstance? item, ItemRegistry registry)

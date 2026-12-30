@@ -65,6 +65,10 @@ public partial class PlayerInfoPanelViewModel : PanelViewModelBase
                         stats += $"\n{player.EquippedAccessoryDetails}";
                     }
                 }
+                if (player.IsImmortal)
+                {
+                    stats += $"\n状態: 【不死】 (加護:{(player.ImmortalReviveAvailable ? "有" : "無")})";
+                }
 
                 return stats;
             }));

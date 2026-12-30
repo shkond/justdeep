@@ -156,10 +156,18 @@
                 <ItemsControl ItemsSource="{Binding PartyMembers}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="panels:PartyMemberRowViewModel">
-                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
-                                <TextBlock Text="{Binding DisplayText}" VerticalAlignment="Center" FontSize="12"/>
-                                <Button Content="待機へ" Command="{Binding RemoveCommand}" IsEnabled="{Binding CanRemove}" FontSize="11"/>
-                                <Button Content="引退(指輪生成)" Command="{Binding RetireCommand}" IsEnabled="{Binding CanRetire}" FontSize="11"/>
+                            <StackPanel Spacing="2" Margin="0,2">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="{Binding DisplayText}" VerticalAlignment="Center" FontSize="12"/>
+                                    <Button Content="待機へ" Command="{Binding RemoveCommand}" IsEnabled="{Binding CanRemove}" FontSize="11"/>
+                                    <Button Content="引退(指輪生成)" Command="{Binding RetireCommand}" IsEnabled="{Binding CanRetire}" FontSize="11"/>
+                                    <Button Content="{Binding ImmortalityRitualLabel}" Command="{Binding PerformImmortalityRitualCommand}" IsVisible="{Binding ShowImmortalityRitualButton}" IsEnabled="{Binding CanPerformImmortalityRitual}" FontSize="11"/>
+                                </StackPanel>
+                                <TextBlock Text="{Binding ImmortalityStatusText}"
+                                           IsVisible="{Binding HasImmortalityStatus}"
+                                           FontSize="11"
+                                           Foreground="#6A1B9A"
+                                           TextWrapping="Wrap"/>
                             </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -168,11 +176,19 @@
                 <ItemsControl ItemsSource="{Binding ReserveMembers}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="panels:ReserveMemberRowViewModel">
-                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
-                                <TextBlock Text="{Binding DisplayText}" VerticalAlignment="Center" FontSize="12"/>
-                                <Button Content="編入" Command="{Binding AddCommand}" IsEnabled="{Binding CanAdd}" FontSize="11"/>
-                                <Button Content="先頭と交代" Command="{Binding SwapWithLeaderCommand}" IsEnabled="{Binding CanSwap}" FontSize="11"/>
-                                <Button Content="引退(指輪生成)" Command="{Binding RetireCommand}" IsEnabled="{Binding CanRetire}" FontSize="11"/>
+                            <StackPanel Spacing="2" Margin="0,2">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="{Binding DisplayText}" VerticalAlignment="Center" FontSize="12"/>
+                                    <Button Content="編入" Command="{Binding AddCommand}" IsEnabled="{Binding CanAdd}" FontSize="11"/>
+                                    <Button Content="先頭と交代" Command="{Binding SwapWithLeaderCommand}" IsEnabled="{Binding CanSwap}" FontSize="11"/>
+                                    <Button Content="引退(指輪生成)" Command="{Binding RetireCommand}" IsEnabled="{Binding CanRetire}" FontSize="11"/>
+                                    <Button Content="{Binding ImmortalityRitualLabel}" Command="{Binding PerformImmortalityRitualCommand}" IsVisible="{Binding ShowImmortalityRitualButton}" IsEnabled="{Binding CanPerformImmortalityRitual}" FontSize="11"/>
+                                </StackPanel>
+                                <TextBlock Text="{Binding ImmortalityStatusText}"
+                                           IsVisible="{Binding HasImmortalityStatus}"
+                                           FontSize="11"
+                                           Foreground="#6A1B9A"
+                                           TextWrapping="Wrap"/>
                             </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

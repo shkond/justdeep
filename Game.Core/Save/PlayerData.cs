@@ -15,6 +15,10 @@ public class PlayerData
     public int Gold { get; set; }
     public int CombatProficiency { get; set; }
     public AdventurerTrait Trait { get; set; }
+    /// <summary>Phase 3 Step 5: immortality state. Missing in old saves → false.</summary>
+    public bool IsImmortal { get; set; }
+    /// <summary>Undying blessing availability. Missing (null) → same as <see cref="IsImmortal"/>.</summary>
+    public bool? ImmortalReviveAvailable { get; set; }
     public double CarryCapacity { get; set; }
     public InventoryContainerData? PersonalInventory { get; set; }
     public List<EquippedItemData> EquippedItems { get; set; } = [];

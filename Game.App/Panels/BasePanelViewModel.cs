@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.Input;
 using Game.Core;
 using Game.Core.Crafting;
 using Game.Core.Dungeon;
+using Game.Core.Immortality;
 using Game.Core.Items;
 
 namespace Game.App.Panels;
@@ -101,8 +102,15 @@ public sealed class PartyMemberRowViewModel
     public string DisplayText { get; }
     public bool CanRemove { get; }
     public bool CanRetire { get; }
+    public bool IsImmortal { get; }
+    public string ImmortalityStatusText { get; }
+    public bool HasImmortalityStatus { get; }
+    public bool CanPerformImmortalityRitual { get; }
+    public bool ShowImmortalityRitualButton { get; }
+    public string ImmortalityRitualLabel { get; }
     public IRelayCommand RemoveCommand { get; }
     public IRelayCommand RetireCommand { get; }
+    public IRelayCommand PerformImmortalityRitualCommand { get; }
 
     public PartyMemberRowViewModel(
         PlayerSnapshot player,
@@ -110,13 +118,24 @@ public sealed class PartyMemberRowViewModel
         bool canRetire,
         IGameCommands commands)
     {
+        var immortalPrefix = player.IsImmortal ? "【不死】" : "";
         var traitSuffix = string.IsNullOrEmpty(player.TraitName) ? "" : $" [{player.TraitName}/熟練{player.CombatProficiency}]";
         var accessorySuffix = player.EquippedAccessory is null ? "" : $" 飾:{player.EquippedAccessory}";
-        DisplayText = $"{player.Name} (Lv.{player.Level} HP:{player.CurrentHp}/{player.MaxHp} ATK:{player.Attack} DEF:{player.Defense}){traitSuffix}{accessorySuffix}";
+        var blessingSuffix = player.IsImmortal ? $" [加護:{(player.ImmortalReviveAvailable ? "有" : "無")}]" : "";
+        DisplayText = $"{immortalPrefix}{player.Name} (Lv.{player.Level} HP:{player.CurrentHp}/{player.MaxHp} ATK:{player.Attack} DEF:{player.Defense}){traitSuffix}{accessorySuffix}{blessingSuffix}";
         CanRemove = canRemove;
-        CanRetire = canRetire;
+        CanRetire = canRetire && !player.IsImmortal;
+        IsImmortal = player.IsImmortal;
+        ImmortalityStatusText = player.ImmortalityStatusText;
+        HasImmortalityStatus = !string.IsNullOrEmpty(player.ImmortalityStatusText);
+        CanPerformImmortalityRitual = player.CanPerformImmortalityRitual;
+        ShowImmortalityRitualButton = !player.IsImmortal;
+        ImmortalityRitualLabel = $"不死化の儀式 ({ImmortalityRules.FormatCost()})";
         RemoveCommand = new RelayCommand(() => commands.RemoveFromParty(player.PlayerId), () => canRemove);
-        RetireCommand = new RelayCommand(() => commands.RetireAdventurer(player.PlayerId), () => canRetire);
+        RetireCommand = new RelayCommand(() => commands.RetireAdventurer(player.PlayerId), () => CanRetire);
+        PerformImmortalityRitualCommand = new RelayCommand(
+            () => commands.PerformImmortalityRitual(player.PlayerId),
+            () => player.CanPerformImmortalityRitual);
     }
 }
 
@@ -126,9 +145,16 @@ public sealed class ReserveMemberRowViewModel
     public bool CanAdd { get; }
     public bool CanSwap { get; }
     public bool CanRetire { get; }
+    public bool IsImmortal { get; }
+    public string ImmortalityStatusText { get; }
+    public bool HasImmortalityStatus { get; }
+    public bool CanPerformImmortalityRitual { get; }
+    public bool ShowImmortalityRitualButton { get; }
+    public string ImmortalityRitualLabel { get; }
     public IRelayCommand AddCommand { get; }
     public IRelayCommand SwapWithLeaderCommand { get; }
     public IRelayCommand RetireCommand { get; }
+    public IRelayCommand PerformImmortalityRitualCommand { get; }
 
     public ReserveMemberRowViewModel(
         PlayerSnapshot reserve,
@@ -136,12 +162,20 @@ public sealed class ReserveMemberRowViewModel
         Guid? leaderId,
         IGameCommands commands)
     {
+        var immortalPrefix = reserve.IsImmortal ? "【不死】" : "";
         var traitSuffix = string.IsNullOrEmpty(reserve.TraitName) ? "" : $" [{reserve.TraitName}/熟練{reserve.CombatProficiency}]";
         var accessorySuffix = reserve.EquippedAccessory is null ? "" : $" 飾:{reserve.EquippedAccessory}";
-        DisplayText = $"{reserve.Name} (Lv.{reserve.Level} HP:{reserve.CurrentHp}/{reserve.MaxHp}){traitSuffix}{accessorySuffix}";
+        var blessingSuffix = reserve.IsImmortal ? $" [加護:{(reserve.ImmortalReviveAvailable ? "有" : "無")}]" : "";
+        DisplayText = $"{immortalPrefix}{reserve.Name} (Lv.{reserve.Level} HP:{reserve.CurrentHp}/{reserve.MaxHp}){traitSuffix}{accessorySuffix}{blessingSuffix}";
         CanAdd = canAdd;
         CanSwap = leaderId.HasValue;
-        CanRetire = true;
+        CanRetire = !reserve.IsImmortal;
+        IsImmortal = reserve.IsImmortal;
+        ImmortalityStatusText = reserve.ImmortalityStatusText;
+        HasImmortalityStatus = !string.IsNullOrEmpty(reserve.ImmortalityStatusText);
+        CanPerformImmortalityRitual = reserve.CanPerformImmortalityRitual;
+        ShowImmortalityRitualButton = !reserve.IsImmortal;
+        ImmortalityRitualLabel = $"不死化の儀式 ({ImmortalityRules.FormatCost()})";
         AddCommand = new RelayCommand(() => commands.AddToParty(reserve.PlayerId), () => canAdd);
         SwapWithLeaderCommand = new RelayCommand(
             () =>
@@ -150,7 +184,10 @@ public sealed class ReserveMemberRowViewModel
                     commands.SwapPartyMember(leaderId.Value, reserve.PlayerId);
             },
             () => leaderId.HasValue);
-        RetireCommand = new RelayCommand(() => commands.RetireAdventurer(reserve.PlayerId));
+        RetireCommand = new RelayCommand(() => commands.RetireAdventurer(reserve.PlayerId), () => !reserve.IsImmortal);
+        PerformImmortalityRitualCommand = new RelayCommand(
+            () => commands.PerformImmortalityRitual(reserve.PlayerId),
+            () => reserve.CanPerformImmortalityRitual);
     }
 }
 
@@ -411,11 +448,12 @@ public partial class BasePanelViewModel : PanelViewModelBase
         IsAccessoryCurseBound = player?.IsAccessoryCurseBound == true;
         CanUnequipAccessory = player?.EquippedAccessory is not null && !IsAccessoryCurseBound;
 
+        bool isLeaderImmortal = player?.IsImmortal == true;
         int purifyCost = player?.AccessoryCurseRemovalCost ?? 0;
         PurifyAccessoryLabel = IsAccessoryCurseBound
-            ? $"解呪して外す ({purifyCost}G)"
+            ? (isLeaderImmortal ? "魂と融合(解呪不可)" : $"解呪して外す ({purifyCost}G)")
             : "解呪して外す";
-        CanPurifyAccessory = IsAccessoryCurseBound && state.PartyTotalGold >= purifyCost;
+        CanPurifyAccessory = IsAccessoryCurseBound && !isLeaderImmortal && state.PartyTotalGold >= purifyCost;
 
         int weaponUpgradeLevel = player?.WeaponUpgradeLevel ?? 0;
         int enhanceOreCost = 1 + weaponUpgradeLevel;
@@ -455,7 +493,7 @@ public partial class BasePanelViewModel : PanelViewModelBase
         bool canRetirePartyMember = totalRosterCount > 1;
         foreach (var member in state.Players)
         {
-            PartyMembers.Add(new PartyMemberRowViewModel(member, canRemove, canRetirePartyMember, Commands));
+            PartyMembers.Add(new PartyMemberRowViewModel(member, canRemove, canRetirePartyMember && !member.IsImmortal, Commands));
         }
 
         ReserveMembers.Clear();

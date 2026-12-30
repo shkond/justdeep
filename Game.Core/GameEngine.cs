@@ -2,6 +2,7 @@ using Game.Core.Automation;
 using Game.Core.Base;
 using Game.Core.Crafting;
 using Game.Core.Dungeon;
+using Game.Core.Immortality;
 using Game.Core.Items;
 using Game.Core.Save;
 using Game.Core.Shop;
@@ -537,6 +538,12 @@ public class GameEngine
             || ring.CursedRing is null)
         {
             Session.AddToLog("解呪対象の呪いの指輪を装備していません。");
+            return false;
+        }
+
+        if (player.IsImmortal)
+        {
+            Session.AddToLog($"{player.Name}の指輪は魂と融合しているため解呪できません。");
             return false;
         }
 
@@ -1083,6 +1090,12 @@ public class GameEngine
             return false;
         }
 
+        if (player.IsImmortal)
+        {
+            Session.AddToLog($"{player.Name}は不死者のため引退できません。");
+            return false;
+        }
+
         if (inParty && Session.Party.Members.Count == 1 && Session.ReserveMembers.Count == 0)
         {
             Session.AddToLog("他に冒険者がいないため引退できません。先に新しい冒険者を雇用してください。");
@@ -1130,11 +1143,21 @@ public class GameEngine
     internal bool HandleAdventurerDeathInCombat(Player fallen)
     {
         var stash = Session.GetSharedInventory(InventoryKind.Stash);
-        var createdRing = CursedRingFactory.CreateFrom(fallen, InheritanceOrigin.Death);
-        InventoryService.AddInstance(stash, createdRing, ItemRegistry);
+        if (fallen.IsImmortal)
+        {
+            // Soul annihilation: the soul is already fused with its ring, so no new ring is created.
+            // The fused ring (generation preserved) and other gear return to the stash so the lineage continues.
+            SalvagePlayerItemsToStash(fallen);
+            Session.AddToLog($"不死者 {fallen.Name}の魂は消滅した…融合していた指輪と装備は倉庫へ還った。");
+        }
+        else
+        {
+            var createdRing = CursedRingFactory.CreateFrom(fallen, InheritanceOrigin.Death);
+            InventoryService.AddInstance(stash, createdRing, ItemRegistry);
 
-        var ringName = createdRing.GetDisplayName(ItemRegistry.Get(createdRing.DefinitionId));
-        Session.AddToLog($"{fallen.Name}は戦死した…『{ringName}』が倉庫へ届けられた。（{createdRing.CursedRing!.FormatShortEffects()}）");
+            var ringName = createdRing.GetDisplayName(ItemRegistry.Get(createdRing.DefinitionId));
+            Session.AddToLog($"{fallen.Name}は戦死した…『{ringName}』が倉庫へ届けられた。（{createdRing.CursedRing!.FormatShortEffects()}）");
+        }
 
         if (!Session.Party.AllDown)
         {
@@ -1327,8 +1350,98 @@ public class GameEngine
         Session.RoomsExplored = 0;
         Session.CurrentEnemy = null;
         Session.ExpeditionCount++;
+        foreach (var member in Session.Party.Members)
+        {
+            if (member.IsImmortal)
+            {
+                member.ImmortalReviveAvailable = true;
+            }
+        }
         Session.AddToLog($"第{Session.CurrentFloor}階への遠征（第{Session.ExpeditionCount}回）を開始！");
         TransitionTo(new InDungeonMode());
+    }
+
+    // ══════════════════════════════════════════════
+    //  Immortality (Phase 3 Step 5)
+    // ══════════════════════════════════════════════
+
+    /// <summary>
+    /// Evaluate immortality requirements and ritual affordability for a party or reserve member.
+    /// Returns null when the adventurer is not found. Does not consume RNG.
+    /// </summary>
+    public ImmortalityEvaluation? GetImmortalityEvaluation(Guid playerId)
+    {
+        var player = Session.Party.FindById(playerId)
+                     ?? Session.ReserveMembers.FirstOrDefault(p => p.Id == playerId);
+        return player is null ? null : EvaluateImmortality(player);
+    }
+
+    /// <summary>
+    /// Evaluate immortality requirements and ritual affordability for the given adventurer.
+    /// </summary>
+    public ImmortalityEvaluation EvaluateImmortality(Player player)
+        => ImmortalityRules.Evaluate(
+            player,
+            Session.DeepestFloorReached,
+            Session.Party.TotalGold,
+            GetAvailableBaseItemCount(ImmortalityRules.RitualMaterialId));
+
+    /// <summary>
+    /// Perform the immortality ritual at base, consuming gold and materials.
+    /// Fails without side effects when not in base, requirements are unmet, or cost cannot be paid.
+    /// </summary>
+    public bool PerformImmortalityRitual(Guid playerId)
+    {
+        if (Session.CurrentStateId != GameState.InBase)
+        {
+            Session.AddToLog("不死化の儀式は拠点でのみ行えます。");
+            return false;
+        }
+
+        var player = Session.Party.FindById(playerId)
+                     ?? Session.ReserveMembers.FirstOrDefault(p => p.Id == playerId);
+        if (player is null)
+        {
+            Session.AddToLog("対象の冒険者が見つかりません。");
+            return false;
+        }
+
+        var evaluation = EvaluateImmortality(player);
+        if (evaluation.IsAlreadyImmortal)
+        {
+            Session.AddToLog($"{player.Name}は既に不死者です。");
+            return false;
+        }
+
+        if (!evaluation.ConditionsMet)
+        {
+            Session.AddToLog($"{player.Name}は不死化の条件を満たしていません。（{evaluation.FormatSummary()}）");
+            return false;
+        }
+
+        if (!evaluation.CanAffordMaterial)
+        {
+            Session.AddToLog($"儀式の素材が足りません！（必要: 鉄鉱石 x{ImmortalityRules.RitualMaterialCost}）");
+            return false;
+        }
+
+        if (!evaluation.CanAffordGold)
+        {
+            Session.AddToLog($"儀式のゴールドが足りません！（必要: {ImmortalityRules.RitualGoldCost} ゴールド）");
+            return false;
+        }
+
+        ConsumeBaseItems(ImmortalityRules.RitualMaterialId, ImmortalityRules.RitualMaterialCost);
+        Session.Party.SpendGold(ImmortalityRules.RitualGoldCost);
+
+        player.IsImmortal = true;
+        player.ImmortalReviveAvailable = true;
+
+        var ring = player.EquippedCursedRing;
+        string ringText = ring is null ? "" : $"第{ring.Generation}代『{ring.PredecessorName}』の指輪と魂が融合し、";
+        Session.AddToLog($"不死化の儀式が成功！ {ringText}{player.Name}は不死者となった。（-{ImmortalityRules.FormatCost()}）");
+        Session.AddToLog("【不死者】不滅の加護（1遠征1回の復帰）を得た代わりに、引退・解呪が不可となり休息回復量が半減する。");
+        return true;
     }
 
     // ══════════════════════════════════════════════

@@ -89,6 +89,11 @@ public class InCombatMode : IGameMode
         incomingTarget.TakeDamage(Math.Max(1, enemyDamage - session.Facilities.CombatDefenseBonus));
         session.AddToLog($"{enemy.Name}の攻撃！ {incomingTarget.Name}に{enemyDamage}ダメージ！");
 
+        if (!incomingTarget.IsAlive && incomingTarget.TryImmortalRevive())
+        {
+            session.AddToLog($"不滅の加護が発動！ {incomingTarget.Name}は死の淵から蘇った！（HP: {incomingTarget.CurrentHp}/{incomingTarget.TotalMaxHp}・この遠征では加護消費）");
+        }
+
         if (!incomingTarget.IsAlive)
         {
             bool gameOver = engine.HandleAdventurerDeathInCombat(incomingTarget);

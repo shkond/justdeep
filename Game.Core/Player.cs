@@ -16,6 +16,13 @@ public class Player
     public int CombatProficiency { get; set; }
     public AdventurerTrait Trait { get; set; }
 
+    // ── Immortality (Phase 3 Step 5) ──
+    /// <summary>Whether this adventurer has undergone the immortality ritual.</summary>
+    public bool IsImmortal { get; set; }
+
+    /// <summary>Whether the once-per-expedition undying blessing is still available.</summary>
+    public bool ImmortalReviveAvailable { get; set; }
+
     // ── Inventory capacity ──
     /// <summary>Maximum total weight the player can carry.</summary>
     public double CarryCapacity { get; set; } = 50.0;
@@ -89,7 +96,23 @@ public class Player
 
     public int CursedRecoveryPenalty => EquippedCursedRing?.BaseRecoveryPenalty ?? 0;
 
-    public int CursedCombatRecoil => EquippedCursedRing?.CombatCurseRecoil ?? 0;
+    public int CursedCombatRecoil => EquippedCursedRing is { } ring
+        ? ring.CombatCurseRecoil + (IsImmortal ? Immortality.ImmortalityRules.ExtraCombatRecoil : 0)
+        : 0;
+
+    /// <summary>
+    /// If this adventurer is immortal, has fallen, and still has the undying blessing,
+    /// restores HP to <see cref="Immortality.ImmortalityRules.ReviveHpRatio"/> of TotalMaxHp and consumes the blessing.
+    /// </summary>
+    public bool TryImmortalRevive()
+    {
+        if (!IsImmortal || IsAlive || !ImmortalReviveAvailable)
+            return false;
+
+        ImmortalReviveAvailable = false;
+        CurrentHp = Math.Max(1, (int)Math.Floor(TotalMaxHp * Immortality.ImmortalityRules.ReviveHpRatio));
+        return true;
+    }
 
     public bool IsSlotCurseBound(EquipmentSlot slot)
         => Equipment.TryGetValue(slot, out var item) && item is not null && item.IsCurseBound;

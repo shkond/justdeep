@@ -1,4 +1,5 @@
 using Game.Core.Automation;
+using Game.Core.Immortality;
 using Game.Core.Save;
 
 namespace Game.Core.States;
@@ -47,6 +48,7 @@ public class InBaseMode : IGameMode
             {
                 if (player.CurrentHp >= player.TotalMaxHp) continue;
                 int baseHeal = Math.Max(1, player.TotalMaxHp / 20) + session.Facilities.RecoveryHpBonusPerTick;
+                baseHeal = ImmortalityRules.ApplyRecoveryPenalty(player, baseHeal);
                 int healAmount = Math.Max(1, baseHeal - player.CursedRecoveryPenalty);
                 player.Heal(healAmount);
                 session.AddToLog($"休息中… {player.Name} HP {healAmount} 回復（HP: {player.CurrentHp}/{player.TotalMaxHp}）");

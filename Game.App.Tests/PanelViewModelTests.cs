@@ -35,6 +35,7 @@ public class StubGameCommands : IGameCommands
     public List<Guid> RemoveFromPartyCalls { get; } = [];
     public List<(Guid PartyId, Guid ReserveId)> SwapCalls { get; } = [];
     public List<Guid> RetireCalls { get; } = [];
+    public List<Guid> PerformImmortalityRitualCalls { get; } = [];
     public List<FacilityType> UpgradeFacilityCalls { get; } = [];
     public List<bool> AutoRelaunchCalls { get; } = [];
     public List<double> RetreatThresholdCalls { get; } = [];
@@ -74,6 +75,7 @@ public class StubGameCommands : IGameCommands
     public void RemoveFromParty(Guid partyPlayerId) => RemoveFromPartyCalls.Add(partyPlayerId);
     public void SwapPartyMember(Guid partyPlayerId, Guid reservePlayerId) => SwapCalls.Add((partyPlayerId, reservePlayerId));
     public void RetireAdventurer(Guid playerId) => RetireCalls.Add(playerId);
+    public void PerformImmortalityRitual(Guid playerId) => PerformImmortalityRitualCalls.Add(playerId);
     public void UpgradeFacility(FacilityType facilityType) => UpgradeFacilityCalls.Add(facilityType);
     public void SetAutoRelaunchInBase(bool enabled) => AutoRelaunchCalls.Add(enabled);
     public void SaveGame() => SaveGameCallCount++;
@@ -1279,5 +1281,179 @@ public class PanelViewModelTests
             store.Update(current);
             Assert.Equal(baseline + i + 1, notifyCount);
         }
+    }
+
+    // ══════════════════════════════════════════════
+    //  Phase 3 Step 5: Immortality UI
+    // ══════════════════════════════════════════════
+
+    [Fact]
+    public void Base_ImmortalityRitualCommands_RouteThroughIGameCommands_ForPartyAndReserve()
+    {
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var vm = new BasePanelViewModel(store, commands);
+
+        var eligibleLead = MakePlayer(name: "Veteran", level: 10, gold: 600) with
+        {
+            ImmortalityStatusText = "不死化条件 Lv10/10✓ 熟練30/30✓ 最深11/11✓ 指輪世代2/2✓",
+            CanPerformImmortalityRitual = true
+        };
+        var ineligibleMember = MakePlayer(name: "Rookie", level: 2, gold: 0) with
+        {
+            ImmortalityStatusText = "不死化条件 Lv2/10✗ 熟練0/30✗ 最深11/11✓ 指輪世代0/2✗",
+            CanPerformImmortalityRitual = false
+        };
+        var eligibleReserve = MakePlayer(name: "BackupVet", level: 10, gold: 0) with
+        {
+            ImmortalityStatusText = "不死化条件 Lv10/10✓ 熟練30/30✓ 最深11/11✓ 指輪世代2/2✓",
+            CanPerformImmortalityRitual = true
+        };
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = [eligibleLead, ineligibleMember],
+            ReservePlayers = [eligibleReserve],
+            PartyTotalGold = 600,
+            IronOreCount = 10
+        });
+
+        Assert.Equal(2, vm.PartyMembers.Count);
+        Assert.True(vm.PartyMembers[0].HasImmortalityStatus);
+        Assert.Contains("Lv10/10✓", vm.PartyMembers[0].ImmortalityStatusText);
+        Assert.True(vm.PartyMembers[0].ShowImmortalityRitualButton);
+        Assert.True(vm.PartyMembers[0].CanPerformImmortalityRitual);
+        Assert.Contains("500G", vm.PartyMembers[0].ImmortalityRitualLabel);
+        Assert.Contains("鉄鉱石x10", vm.PartyMembers[0].ImmortalityRitualLabel);
+        vm.PartyMembers[0].PerformImmortalityRitualCommand.Execute(null);
+
+        Assert.False(vm.PartyMembers[1].CanPerformImmortalityRitual);
+        Assert.False(vm.PartyMembers[1].PerformImmortalityRitualCommand.CanExecute(null));
+
+        Assert.Single(vm.ReserveMembers);
+        Assert.True(vm.ReserveMembers[0].ShowImmortalityRitualButton);
+        Assert.True(vm.ReserveMembers[0].CanPerformImmortalityRitual);
+        vm.ReserveMembers[0].PerformImmortalityRitualCommand.Execute(null);
+
+        Assert.Equal([eligibleLead.PlayerId, eligibleReserve.PlayerId], commands.PerformImmortalityRitualCalls);
+    }
+
+    [Fact]
+    public void Base_ImmortalMembers_HideRitualButton_DisableRetireAndPurify_AndShowBlessingState()
+    {
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var vm = new BasePanelViewModel(store, commands);
+
+        var immortalLead = MakePlayer(name: "Eternal", level: 12, gold: 1000) with
+        {
+            EquippedAccessory = "Ancestorsの呪いの指輪",
+            IsAccessoryCurseBound = true,
+            AccessoryCurseRemovalCost = 100,
+            IsImmortal = true,
+            ImmortalReviveAvailable = true,
+            ImmortalityStatusText = "不死化済み",
+            CanPerformImmortalityRitual = false
+        };
+        var immortalReserve = MakePlayer(name: "Sleeper", level: 11, gold: 0) with
+        {
+            IsImmortal = true,
+            ImmortalReviveAvailable = false,
+            ImmortalityStatusText = "不死化済み",
+            CanPerformImmortalityRitual = false
+        };
+
+        store.Update(UiState.Initial with
+        {
+            Mode = GameState.InBase,
+            Players = [immortalLead],
+            ReservePlayers = [immortalReserve],
+            PartyTotalGold = 1000
+        });
+
+        Assert.False(vm.CanPurifyAccessory);
+        Assert.Contains("解呪不可", vm.PurifyAccessoryLabel);
+
+        var leadRow = Assert.Single(vm.PartyMembers);
+        Assert.True(leadRow.IsImmortal);
+        Assert.Contains("【不死】", leadRow.DisplayText);
+        Assert.Contains("[加護:有]", leadRow.DisplayText);
+        Assert.False(leadRow.ShowImmortalityRitualButton);
+        Assert.False(leadRow.CanRetire);
+        Assert.False(leadRow.RetireCommand.CanExecute(null));
+
+        var reserveRow = Assert.Single(vm.ReserveMembers);
+        Assert.True(reserveRow.IsImmortal);
+        Assert.Contains("【不死】", reserveRow.DisplayText);
+        Assert.Contains("[加護:無]", reserveRow.DisplayText);
+        Assert.False(reserveRow.ShowImmortalityRitualButton);
+        Assert.False(reserveRow.CanRetire);
+        Assert.False(reserveRow.RetireCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void Projection_EndToEnd_ShowsLiveImmortalityConditions_AndPlayerInfoStatus()
+    {
+        var engine = new GameEngine();
+        engine.StartNewGame(["Gen1", "Gen2", "Candidate"], seed: 42, startInBase: true);
+        engine.Session.AutoRelaunchInBase = false;
+
+        var gen1 = engine.Session.Party.Members[0];
+        gen1.Level = 5;
+        gen1.CombatProficiency = 10;
+        Assert.True(engine.RetireAdventurer(gen1.Id, out var gen1Ring));
+
+        var gen2 = engine.Session.Party.Members[0];
+        gen2.Level = 6;
+        gen2.CombatProficiency = 12;
+        Assert.True(engine.EquipItemInstance(gen2.Id, gen1Ring!.InstanceId));
+        Assert.True(engine.RetireAdventurer(gen2.Id, out var gen2Ring));
+
+        var candidate = engine.Session.Party.Members[0];
+        candidate.Level = 10;
+        candidate.CombatProficiency = 30;
+        candidate.Gold = 600;
+        engine.Session.DeepestFloorReached = 11;
+        Assert.True(engine.EquipItemInstance(candidate.Id, gen2Ring!.InstanceId));
+        InventoryService.AddItem(
+            engine.Session.GetSharedInventory(InventoryKind.Stash),
+            "iron_ore",
+            10,
+            engine.ItemRegistry);
+
+        var store = new UiStateStore();
+        var commands = new StubGameCommands();
+        var baseVm = new BasePanelViewModel(store, commands);
+        var playerInfo = new PlayerInfoPanelViewModel(store, commands);
+
+        store.Update(UiStateProjection.FromEngine(engine));
+
+        var row = Assert.Single(baseVm.PartyMembers);
+        Assert.True(row.CanPerformImmortalityRitual);
+        Assert.Contains("指輪世代2/2✓", row.ImmortalityStatusText);
+        Assert.DoesNotContain("【不死】", playerInfo.PlayerStats);
+
+        // Perform ritual and re-project
+        Assert.True(engine.PerformImmortalityRitual(candidate.Id));
+        store.Update(UiStateProjection.FromEngine(engine));
+
+        var immortalRow = Assert.Single(baseVm.PartyMembers);
+        Assert.True(immortalRow.IsImmortal);
+        Assert.False(immortalRow.ShowImmortalityRitualButton);
+        Assert.Equal("不死化済み", immortalRow.ImmortalityStatusText);
+        Assert.Contains("状態: 【不死】 (加護:有)", playerInfo.PlayerStats);
+
+        // Leaving base disables CanPerformImmortalityRitual projection on eligible mortal
+        candidate.IsImmortal = false;
+        engine.Session.Party.Members[0].Gold = 600;
+        InventoryService.AddItem(
+            engine.Session.GetSharedInventory(InventoryKind.Stash),
+            "iron_ore",
+            10,
+            engine.ItemRegistry);
+        engine.LaunchExpedition();
+        var dungeonState = UiStateProjection.FromEngine(engine);
+        Assert.False(dungeonState.Players[0].CanPerformImmortalityRitual);
     }
 }

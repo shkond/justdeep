@@ -212,6 +212,12 @@ public partial class MainWindowViewModel : ViewModelBase, IGameCommands
         SyncUiState();
     }
 
+    public void PerformImmortalityRitual(Guid playerId)
+    {
+        _engine.PerformImmortalityRitual(playerId);
+        SyncUiState();
+    }
+
     public void UpgradeFacility(FacilityType facilityType)
     {
         _engine.UpgradeFacility(facilityType);

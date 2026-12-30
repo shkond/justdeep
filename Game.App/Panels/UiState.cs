@@ -30,7 +30,12 @@ public record PlayerSnapshot(
     string TraitName = "",
     string? EquippedAccessoryDetails = null,
     bool IsAccessoryCurseBound = false,
-    int AccessoryCurseRemovalCost = 0
+    int AccessoryCurseRemovalCost = 0,
+    // Phase 3 Step 5: immortality
+    bool IsImmortal = false,
+    bool ImmortalReviveAvailable = false,
+    string ImmortalityStatusText = "",
+    bool CanPerformImmortalityRitual = false
 );
 
 public record InventoryItemSnapshot(
